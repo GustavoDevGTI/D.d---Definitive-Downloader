@@ -46,7 +46,8 @@ class AndroidMusicProcess(private val context: Context, private val payload: Str
         val installation = AndroidMusicAssets.prepare(context)
         checkCancelled()
         val request = JSONObject(payload)
-        val download = request.optString("operation") == "download"
+        // Transfers keep stdin open for pause/cancel controls.
+        val download = request.optString("operation") in listOf("download", "mediaDownload")
         if (download) verifyStaging(request.getString("directory"))
         if (request.optString("operation") == "extractAudio") {
             verifyStaging(request.getString("directory"))

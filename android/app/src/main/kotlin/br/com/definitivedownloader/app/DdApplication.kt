@@ -16,6 +16,7 @@ class AndroidRuntime(app: Application) {
     val music = AndroidMusicChannel(app, engine.dartExecutor.binaryMessenger)
     val incoming = AndroidShareInbox(app, engine.dartExecutor.binaryMessenger)
     val documents = ManagedDocumentsChannel(app, engine.dartExecutor.binaryMessenger)
+    val mediaLinks = AndroidMediaLinks(app, engine.dartExecutor.binaryMessenger, background)
     init { background.audio = audio }
 
     fun start(args: List<String>?) {

@@ -21,6 +21,8 @@ import 'package:definitive_downloader/features/library/application/library_contr
 import 'package:definitive_downloader/features/matching/deezer_catalog.dart';
 import 'package:definitive_downloader/features/importing/music_link_repository.dart';
 import 'package:definitive_downloader/features/importing/replacement_media_files.dart';
+import 'package:definitive_downloader/features/downloads/playlist_exporter.dart';
+import 'package:definitive_downloader/features/library/data/collection_destinations.dart';
 import 'package:definitive_downloader/features/library/data/library_repository.dart';
 import 'package:definitive_downloader/features/library/domain/models.dart';
 import 'package:definitive_downloader/features/library/presentation/duplicate_music_dialog.dart';
@@ -335,6 +337,45 @@ void main() {
         throwsFormatException);
     expect(await external.exists(), isTrue);
   });
+  test('substituição conserva vínculo com pasta anterior ao mudar destino',
+      () async {
+    final old = (await seed([entry('a')])).single;
+    final destinations = CollectionDestinations(repo.database,
+        exists: (path) async =>
+            await FileSystemEntity.type(path) != FileSystemEntityType.notFound,
+        root: () => '${temp.path}/Downloads',
+        legacyRoot: () => temp.path);
+    await Directory('${temp.path}/Downloads/${owner.outputFolderName}')
+        .create(recursive: true);
+    final folder = await Directory(await destinations.directory(owner.id))
+        .create(recursive: true);
+    final file =
+        await File('assets/demo/tone.mp3').copy('${folder.path}/001.mp3');
+    final original = await file.readAsBytes();
+    await repo.setStatus(old.id, TrackStatus.completed, localPath: file.path);
+    await destinations.setRoot(owner.id, '${temp.path}/Novo');
+    // Reserving the new folder must not revoke ownership of the previous file.
+    final currentFolder =
+        await Directory(await destinations.directory(owner.id))
+            .create(recursive: true);
+    final currentPlaylist =
+        await PlaylistExporter(repo).export(owner.id, currentFolder.path);
+    expect(await File(currentPlaylist).readAsString(), contains('001.mp3'));
+    final track = (await repo.trackById(old.id))!;
+    final files = ReplacementMediaFiles(repo);
+    final operation = await files.stage(owner, [track], DownloadCancellation());
+    expect(await file.exists(), isFalse);
+    expect(await files.recover(operation: operation, updatePlaylist: false),
+        isNull);
+    expect(await file.readAsBytes(), original);
+    await apply([entry('new')],
+        (_) async => const DuplicateDecision(DuplicateChoice.incoming));
+    expect(await file.exists(), isFalse);
+    expect((await repo.page(owner.id)).items.single.localPath, isEmpty);
+    expect(
+        await File(currentPlaylist).readAsString(), isNot(contains('001.mp3')));
+  });
+
   test(
       'substituição espera a faixa ativa e não inicia as novas automaticamente',
       () async {

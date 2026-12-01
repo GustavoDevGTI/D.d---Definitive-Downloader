@@ -29,7 +29,7 @@ class AppDatabase {
     await run((db) {
       final version =
           db.select('PRAGMA user_version').first.values.first as int;
-      if (version > 18) {
+      if (version > 20) {
         throw StateError('Este banco foi criado por uma versão mais recente.');
       }
       if (version == 0) {
@@ -414,6 +414,74 @@ class AppDatabase {
               'ALTER TABLE collections ADD COLUMN legacy_folder INTEGER NOT NULL DEFAULT 0');
           db.execute('UPDATE collections SET legacy_folder=1');
           db.execute('PRAGMA user_version=18');
+          db.execute('COMMIT');
+        } catch (_) {
+          rollbackAfterFailure(db);
+          rethrow;
+        }
+      }
+      if (version <= 18) {
+        db.execute('BEGIN IMMEDIATE');
+        try {
+          // Photos and videos captured from web pages, optionally grouped in
+          // media playlists. Each download keeps its own destination folder.
+          db.execute('''CREATE TABLE IF NOT EXISTS media_playlists (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL CHECK(length(name) BETWEEN 1 AND 120),
+            theme_color INTEGER NOT NULL UNIQUE,
+            output_root TEXT NOT NULL DEFAULT '',
+            output_folder TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)''');
+          db.execute('''CREATE TABLE IF NOT EXISTS media_downloads (
+            id INTEGER PRIMARY KEY,
+            playlist_id INTEGER REFERENCES media_playlists(id) ON DELETE SET NULL,
+            kind TEXT NOT NULL CHECK(kind IN ('image','video')),
+            via TEXT NOT NULL CHECK(via IN ('direct','extractor')),
+            source_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            page_url TEXT NOT NULL,
+            media_url TEXT NOT NULL,
+            entry TEXT NOT NULL DEFAULT '',
+            width INTEGER NOT NULL DEFAULT 0,
+            height INTEGER NOT NULL DEFAULT 0,
+            duration_ms INTEGER NOT NULL DEFAULT 0,
+            folder TEXT NOT NULL,
+            local_path TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'queued'
+              CHECK(status IN ('queued','downloading','completed','failed','stopped')),
+            error TEXT NOT NULL DEFAULT '',
+            bytes INTEGER,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            completed_at TEXT)''');
+          db.execute(
+              'CREATE INDEX IF NOT EXISTS media_downloads_status ON media_downloads(status,id)');
+          db.execute(
+              'CREATE INDEX IF NOT EXISTS media_downloads_playlist ON media_downloads(playlist_id)');
+          db.execute('PRAGMA user_version=19');
+          db.execute('COMMIT');
+        } catch (_) {
+          rollbackAfterFailure(db);
+          rethrow;
+        }
+      }
+      if (version <= 19) {
+        db.execute('BEGIN IMMEDIATE');
+        try {
+          // Resolution chosen to reduce each media download and a note about
+          // the finished file (such as an original resolution kept).
+          final columns = {
+            for (final row in db.select('PRAGMA table_info(media_downloads)'))
+              row['name'] as String
+          };
+          if (!columns.contains('max_height')) {
+            db.execute(
+                'ALTER TABLE media_downloads ADD COLUMN max_height INTEGER NOT NULL DEFAULT 0 CHECK(max_height BETWEEN 0 AND 4320)');
+          }
+          if (!columns.contains('note')) {
+            db.execute(
+                "ALTER TABLE media_downloads ADD COLUMN note TEXT NOT NULL DEFAULT ''");
+          }
+          db.execute('PRAGMA user_version=20');
           db.execute('COMMIT');
         } catch (_) {
           rollbackAfterFailure(db);

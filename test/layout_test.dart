@@ -31,7 +31,6 @@ import 'package:definitive_downloader/features/matching/music_resolver.dart';
 import 'package:definitive_downloader/features/library/domain/models.dart';
 import 'package:definitive_downloader/features/library/presentation/sidebar.dart';
 import 'package:definitive_downloader/features/workspace/presentation/download_workspace.dart';
-import 'package:definitive_downloader/features/workspace/presentation/capture_workspace.dart';
 import 'package:definitive_downloader/features/workspace/presentation/home_workspace.dart';
 
 Future<void> fixtureEditingLock(AppDatabase database, int id, bool locked) =>
@@ -785,7 +784,19 @@ void main() {
           of: nav,
           matching: find.text(width < 780 ? 'Mídias' : 'Vídeos e Fotos')));
       await tester.pumpAndSettle();
-      expect(find.text('Capturar mídias'), findsOneWidget);
+      // Vídeos e Fotos opens on Coleções, like Músicas.
+      expect(find.text('Playlists de mídias'), findsOneWidget);
+      // With large text the button may start below the fold; it scrolls in.
+      final create = find.byKey(const ValueKey('media-collection-create'),
+          skipOffstage: false);
+      await tester.ensureVisible(create);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('media-collection-create')),
+          findsOneWidget);
+      await capture(tester, captureKey, 'media-collections-${width.toInt()}');
+      await tester.tap(find.text('Capturar mídias').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Capturar mídias'), findsWidgets);
       await capture(tester, captureKey, 'media-capture-${width.toInt()}');
       final input =
           tester.getRect(find.byKey(const ValueKey('capture-url-media')));
@@ -793,18 +804,13 @@ void main() {
           tester.getRect(find.byKey(const ValueKey('capture-analyze-media')));
       expect(input.overlaps(analyze), isFalse);
       expect(analyze.top, greaterThan(input.bottom + 6));
-      await tester.scrollUntilVisible(
-          find.text('Captura de links indisponível nesta versão.'), 100,
-          scrollable: find
-              .descendant(
-                  of: find.byType(CaptureWorkspace),
-                  matching: find.byType(Scrollable))
-              .first);
-      expect(find.text('Captura de links indisponível nesta versão.'),
-          findsOneWidget);
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('link-grabber-start')));
+      expect(find.byKey(const ValueKey('link-grabber-start')), findsOneWidget);
       await tester.tap(find.text('Downloads'));
       await tester.pumpAndSettle();
-      expect(find.text('Fila de vídeos e fotos'), findsOneWidget);
+      expect(
+          find.byKey(const ValueKey('media-downloads-start')), findsOneWidget);
       await capture(tester, captureKey, 'media-downloads-${width.toInt()}');
       await tester
           .tap(find.descendant(of: nav, matching: find.text('Arquivos')));

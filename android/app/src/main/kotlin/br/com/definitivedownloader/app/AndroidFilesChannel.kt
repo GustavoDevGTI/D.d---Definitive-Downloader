@@ -2,7 +2,10 @@ package br.com.definitivedownloader.app
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.net.Uri
 import android.provider.DocumentsContract
 import io.flutter.plugin.common.BinaryMessenger
@@ -32,6 +35,20 @@ class AndroidFilesChannel(private val activity: Activity, messenger: BinaryMesse
             try {
                 when (call.method) {
                     "defaultOutput" -> result.success(outputDirectory().path)
+                    // Time of the last copy, read without opening the clip, so the
+                    // link capture reads the text (and Android shows its notice)
+                    // only after a new copy.
+                    "clipboardStamp" -> {
+                        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val description = clipboard.primaryClipDescription
+                        result.success(if (description == null) 0L
+                            else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) description.timestamp else null)
+                    }
+                    // The app's own chime when Capturar links receives a copy.
+                    "playLinkNotice" -> {
+                        MediaLinkStore.chime(activity)
+                        result.success(null)
+                    }
                     "chooseOutput" -> chooseOutput(result)
                     "pickFiles" -> pick(call.argument<String>("kind") ?: "", result)
                     "cancelAudioFolder" -> {

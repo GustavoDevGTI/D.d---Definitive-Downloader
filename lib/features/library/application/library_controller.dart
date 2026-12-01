@@ -5,16 +5,11 @@ import '../../../core/platform/desktop_files.dart';
 import '../../downloads/download_service.dart';
 import '../../importing/csv_importer.dart';
 import '../../importing/music_link_catalog.dart';
-import '../../importing/music_link_service.dart';
 import '../../importing/music_link_repository.dart';
 import '../../importing/demo_collection.dart';
 import '../../importing/spotify_importer.dart';
 import '../../importing/soundcloud_catalog.dart';
-import '../../importing/soundcloud_link.dart';
-import '../../importing/playlist_catalog.dart';
 import '../../importing/playlist_transcription.dart';
-import '../../importing/public_playlist_link.dart';
-import '../../importing/collection_link_composer.dart';
 import '../../importing/deezer_playlist_catalog.dart';
 import '../../importing/youtube_playlist_catalog.dart';
 import '../../importing/trackhop_client.dart';
@@ -30,6 +25,8 @@ import '../data/redownload_repository.dart';
 import 'download_selection_check.dart';
 import 'download_queue_run.dart';
 import 'library_music_sources.dart';
+import 'playlist_preparation.dart';
+import 'library_import_sources.dart';
 import 'media_publication_recovery.dart';
 import 'continuous_track_listing.dart';
 import '../data/continuous_track_repository.dart';
@@ -79,24 +76,8 @@ class LibraryController extends ChangeNotifier {
   Future<bool> _authorize(String input,
       {bool importingPlaylists = false}) async {
     try {
-      final requiringAccounts = <String>[];
-      var needsTrackhop = false;
-      for (final raw in input.split(RegExp(r'[\r\n]+'))) {
-        final ref = raw.trim();
-        if ((managedSpotify != null || importingPlaylists) &&
-            SpotifyImporter.recognizesPlaylist(ref)) {
-          spotify.playlistId(ref);
-          needsTrackhop = managedSpotify == null;
-        } else if (importingPlaylists && _isDeezerPlaylist(ref)) {
-          continue;
-        } else {
-          requiringAccounts.add(ref);
-        }
-      }
-      final access = accounts;
-      final allowed = access == null ||
-          ((!needsTrackhop || await access.connect(MusicAccount.spotify)) &&
-              await access.ensure(requiringAccounts.join('\n')));
+      final allowed =
+          await _importSources.authorize(input, playlists: importingPlaylists);
       if (!allowed) {
         message = 'Conexão cancelada. A playlist não foi alterada.';
         notifyListeners();
@@ -109,25 +90,11 @@ class LibraryController extends ChangeNotifier {
     }
   }
 
-  bool _isDeezerPlaylist(String input) {
-    final uri = Uri.tryParse(input);
-    return const {'deezer.com', 'www.deezer.com'}.contains(uri?.host) &&
-        uri!.pathSegments.contains('playlist');
-  }
-
-  Future<bool> _offerDeezerForPlaylist() async {
-    final decision = await accounts!.offerDeezerForPlaylist();
-    if (_disposed || decision == MusicAccountDecision.cancelled) {
-      throw const DownloadCancelled();
-    }
-    return decision == MusicAccountDecision.connected;
-  }
-
   final DeezerPlaylistCatalog deezerPlaylists;
   Future<bool> _authorizePrimary() async {
     if (accounts == null) return true;
     try {
-      return await accounts!.connect(MusicAccount.deezer) && !_disposed;
+      return await _importSources.authorizePrimary() && !_disposed;
     } catch (error) {
       message = operationMessage(error);
       notifyListeners();
@@ -167,17 +134,7 @@ class LibraryController extends ChangeNotifier {
     editing = true;
     notifyListeners();
     try {
-      _preparationQueue.remove(id);
-      if (_preparingCollection?.id == id) {
-        final finished = _preparingFinished;
-        cancelPreparation();
-        try {
-          await finished?.future.timeout(const Duration(seconds: 15));
-        } on TimeoutException {
-          throw const FormatException(
-              'A conferência ainda está sendo interrompida. Tente excluir novamente em instantes.');
-        }
-      }
+      await _preparations.remove(id);
       if (_disposed) return;
       await CollectionOrganizationRepository(repository.database).remove(id);
       await refresh();
@@ -197,7 +154,7 @@ class LibraryController extends ChangeNotifier {
       if (owner == null) {
         throw const FormatException('Playlist não encontrada.');
       }
-      final entries = await _composer.resolve(input,
+      final entries = await _importSources.compose(input,
           capacity: 10000,
           prepare: false,
           cancellation: token,
@@ -205,8 +162,7 @@ class LibraryController extends ChangeNotifier {
       token.check();
       return CollectionLinkAddition(repository).add(owner, entries,
           choose: chooseDuplicate,
-          prepare: (entry) =>
-              _composer.links.prepare(entry, cancellation: token),
+          prepare: (entry) => _importSources.prepareLink(entry, token),
           cancellation: token,
           holdQueue: () => _holdQueueForReview = true,
           run: () => _cancellation?.cancelled == true ? null : _activeRun,
@@ -418,14 +374,7 @@ class LibraryController extends ChangeNotifier {
       ResolvedMusicLink? replacement;
       if (sourceInput != null && platform != null) {
         final link = MusicLink.fromIdentifier(platform, sourceInput);
-        replacement = (await MusicLinkService(
-                    linkCatalog ??
-                        MusicLinkCatalog(
-                            spotify: trackhopClient?.call(),
-                            soundcloud: soundcloud),
-                    music)
-                .resolve(link.url))
-            .single;
+        replacement = (await _importSources.resolve(link.url)).single;
       }
       final requestedName = replacement != null &&
               name.trim() == track.displayTitle &&
@@ -481,7 +430,7 @@ class LibraryController extends ChangeNotifier {
   bool importing = false;
   bool searching = false;
   bool downloading = false;
-  bool get preparing => _preparation != null;
+  bool get preparing => _preparations.running;
   double? progress;
   TransferProgress? transfer;
   String activeTitle = '';
@@ -512,11 +461,7 @@ class LibraryController extends ChangeNotifier {
   bool get selectionBlocked => importBlocked;
   // Automatic pending-only matching cannot touch already prepared sources.
   // A full recheck can; retain its exclusion from transfer startup.
-  bool get downloadBlocked =>
-      importBlocked ||
-      (preparing &&
-          (!_preparingOnlyPending ||
-              _preparationQueue.values.any((job) => !job.onlyPending)));
+  bool get downloadBlocked => importBlocked || _preparations.blocksDownload;
   bool get reorderingBusy =>
       importing ||
       preparing ||
@@ -733,37 +678,29 @@ class LibraryController extends ChangeNotifier {
     }
   }
 
-  final _preparationQueue = <int,
-      ({
-    Collection collection,
-    bool onlyPending,
-    bool requested,
-    String importNotice
-  })>{};
-  Future<void>? _preparation;
-  DownloadCancellation? _preparationCancellation;
-  Collection? _preparingCollection;
-  Completer<void>? _preparingFinished;
-  bool _preparingOnlyPending = true;
-  Collection? get preparingCollection => _preparingCollection;
-  PreparationProgress? _preparationProgress;
-  PreparationProgress? get preparationProgress => _preparationProgress;
+  late final _preparations = PlaylistPreparation(
+      repository: repository,
+      music: music,
+      sources: () => _sources,
+      accounts: accounts,
+      authorizePrimary: _authorizePrimary,
+      onChanged: notifyListeners,
+      onTrackChecked: (collection) async {
+        if (!_disposed && current?.id == collection.id) await refresh();
+      },
+      onSettled: _preparationSettled);
+  Collection? get preparingCollection => _preparations.active;
+  PreparationProgress? get preparationProgress => _preparations.progress;
   PreparationProgress? preparationProgressFor(int id) =>
-      _preparingCollection?.id == id ? _preparationProgress : null;
+      _preparations.progressFor(id);
   bool get preparingCurrent =>
-      _preparingCollection != null && _preparingCollection!.id == current?.id;
-  String _preparationStatus = '';
-  String get preparationStatus => _preparationStatus;
-  bool get preparationPaused => _preparationCancellation?.pauseMode == true;
-  bool get preparationStopping => _preparationCancellation?.cancelled == true;
-  int get waitingPreparations => _preparationQueue.length;
-  String? preparationLabelFor(int id) => _preparingCollection?.id == id
-      ? (preparationPaused ? 'Conferência pausada' : 'Em conferência')
-      : _preparationQueue.containsKey(id)
-          ? 'Na fila de conferência'
-          : null;
-  Future<void> get preparationDone => _preparation ?? Future<void>.value();
-
+      preparingCollection != null && preparingCollection!.id == current?.id;
+  String get preparationStatus => _preparations.status;
+  bool get preparationPaused => _preparations.paused;
+  bool get preparationStopping => _preparations.stopping;
+  int get waitingPreparations => _preparations.waiting;
+  String? preparationLabelFor(int id) => _preparations.labelFor(id);
+  Future<void> get preparationDone => _preparations.done;
   Future<void> prepareMusic(
       {bool onlyPending = true, String importNotice = ''}) {
     final collection = current;
@@ -790,132 +727,28 @@ class LibraryController extends ChangeNotifier {
       ? page.items.where((track) => track.selected).firstOrNull
       : null;
 
-  /// [requested] marks a conference the user started; only automatic resumes
-  /// honor a deferred Deezer login silently.
   Future<void> _queuePreparation(Collection collection,
-      {required bool onlyPending,
-      String importNotice = '',
-      bool requested = false}) {
-    if (_disposed ||
-        music?.available != true ||
-        collection.source == 'Exemplo local' ||
-        _preparingCollection?.id == collection.id ||
-        _preparationQueue.containsKey(collection.id)) {
-      return preparationDone;
-    }
-    _preparationQueue[collection.id] = (
-      collection: collection,
-      onlyPending: onlyPending,
-      requested: requested,
-      importNotice: importNotice,
-    );
-    _preparation ??= Future<void>.microtask(_runPreparations);
-    notifyListeners();
-    return preparationDone;
-  }
-
-  Future<void> _runPreparations() async {
-    try {
-      while (!_disposed && _preparationQueue.isNotEmpty) {
-        final job = _preparationQueue.remove(_preparationQueue.keys.first)!;
-        await _prepareMusic(job.collection,
-            onlyPending: job.onlyPending,
-            requested: job.requested,
-            importNotice: job.importNotice);
-      }
-    } finally {
-      _preparation = null;
-      _preparationStatus = '';
-      notifyListeners();
-    }
-  }
-
-  Future<void> _prepareMusic(Collection collection,
-      {required bool onlyPending,
-      required bool requested,
-      required String importNotice}) async {
-    final finished = _preparingFinished = Completer<void>();
-    final token = _preparationCancellation = DownloadCancellation();
-    _preparingOnlyPending = onlyPending;
-    _preparingCollection = collection;
-    _preparationStatus = '${collection.name} · Conferindo correspondências…';
-    var resultMessage = '';
-    notifyListeners();
-    try {
-      if (accounts != null &&
-          !(onlyPending &&
-              collection.source == ManagedSpotifyPlaylists.source) &&
-          !accounts!.connected(MusicAccount.deezer) &&
-          await repository.needsSourcePreparation(collection.id) &&
-          ((!requested && onlyPending && accounts!.deezerDeferred) ||
-              !await _authorizePrimary())) {
-        return;
-      }
-      token.check();
-      final counts = await repository.sourcePreparationCounts(collection.id,
+          {required bool onlyPending,
+          String importNotice = '',
+          bool requested = false}) =>
+      _preparations.enqueue(collection,
           onlyPending: onlyPending,
-          deezerConnected: music!.connection.connected);
-      token.check();
-      if (counts.pending == 0) {
-        resultMessage =
-            'Não há faixas pendentes de conferência nesta playlist.';
-        return;
+          importNotice: importNotice,
+          requested: requested);
+
+  Future<void> _preparationSettled(
+      Collection collection, String result, String notice, bool last) async {
+    try {
+      if (!importing && last && result.isNotEmpty && message.isEmpty) {
+        message = [result, if (notice.isNotEmpty) notice].join('\n');
       }
-      _preparationProgress = PreparationProgress(
-          total: counts.total,
-          checked: counts.total - counts.pending,
-          measured: 0,
-          elapsed: Duration.zero);
-      notifyListeners();
-      final result = await _sources.prepare(collection, token,
-          onlyPending: onlyPending, onChecked: (elapsed) async {
-        final previous = _preparationProgress!;
-        _preparationProgress = PreparationProgress(
-            total: previous.total,
-            checked: (previous.checked + 1).clamp(0, previous.total),
-            measured: previous.measured + 1,
-            elapsed: previous.elapsed + elapsed);
-        notifyListeners();
-        if (!_disposed && current?.id == collection.id) await refresh();
-      });
-      resultMessage =
-          '${collection.name} · ${result.prepared} faixa(s) preparada(s). ${result.review} para revisão.';
-      if (collection.isPartial) {
-        resultMessage +=
-            '\nLeitura parcial: confira o total de faixas importadas.';
+      await refresh();
+      final track = focused;
+      if (track?.collectionId == collection.id) {
+        await _loadMusicCandidates(track!);
       }
-    } on DownloadCancelled {
-      resultMessage =
-          '${collection.name} · Busca interrompida. As correspondências já conferidas foram mantidas.';
     } catch (error) {
-      resultMessage = operationMessage(error);
-    } finally {
-      try {
-        if (!_disposed) {
-          if (!importing &&
-              _preparationQueue.isEmpty &&
-              resultMessage.isNotEmpty &&
-              message.isEmpty) {
-            message = [resultMessage, if (importNotice.isNotEmpty) importNotice]
-                .join('\n');
-          }
-          await refresh();
-          final track = focused;
-          if (track?.collectionId == collection.id) {
-            await _loadMusicCandidates(track!);
-          }
-        }
-      } catch (error) {
-        if (!importing && message.isEmpty) {
-          message = operationMessage(error);
-        }
-      } finally {
-        _preparingCollection = null;
-        _preparationCancellation = null;
-        _preparationProgress = null;
-        _preparingFinished = null;
-        finished.complete();
-      }
+      if (!importing && message.isEmpty) message = operationMessage(error);
     }
   }
 
@@ -946,31 +779,25 @@ class LibraryController extends ChangeNotifier {
 
   Future<void> loadExample() => _import(() async => demoCollection());
   Future<void> importSpotify(String url) => importPlaylist(url);
-  PlaylistCatalog _playlists({bool importingLinks = false}) => PlaylistCatalog(
+  late final _importSources = LibraryImportSources(
       spotify: spotify,
-      trackhop: trackhopClient?.call(),
-      managedSpotify: managedSpotify,
       soundcloud: soundcloud,
       deezer: deezerPlaylists,
       youtube: youtubePlaylists,
-      available: music?.available == true,
-      deezerConnected: music?.connection.connected == true,
-      offerDeezer:
-          importingLinks && accounts != null ? _offerDeezerForPlaylist : null);
-  CollectionLinkComposer get _composer => CollectionLinkComposer(
-      _playlists(importingLinks: true),
-      MusicLinkService(
-          linkCatalog ??
-              MusicLinkCatalog(
-                  spotify: trackhopClient?.call(), soundcloud: soundcloud),
-          music));
+      music: music,
+      trackhop: trackhopClient,
+      managedSpotify: managedSpotify,
+      accounts: accounts,
+      isDisposed: () => _disposed,
+      linkCatalog: linkCatalog);
   Future<void> importPlaylist(String url,
       {VoidCallback? onPublicSpotifyRequired}) async {
     if (importBlocked || !await _authorize(url, importingPlaylists: true)) {
       return;
     }
     final imported = await _import(
-        () => _playlists(importingLinks: true).read(url,
+        () => _importSources.read(url,
+            importingLinks: true,
             cancelled: () =>
                 _disposed || _importCancellation?.cancelled == true,
             onProgress: (done, total) {
@@ -1014,26 +841,10 @@ class LibraryController extends ChangeNotifier {
 
   Future<PlaylistTranscription> transcribePlaylist(
       String input, DownloadCancellation cancellation) async {
-    final url = input.trim();
-    if (url.length > 4096 || url.isEmpty) {
-      throw const FormatException('Cole um link de playlist válido.');
-    }
     if (importBlocked || _disposed) {
       throw const FormatException('Aguarde a operação em andamento.');
     }
-    if (PublicPlaylistLink.recognize(url) == null &&
-        !SoundCloudLink.recognizes(url)) {
-      spotify.playlistId(url);
-      if (managedSpotify == null &&
-          accounts != null &&
-          !await accounts!.connect(MusicAccount.spotify)) {
-        throw const FormatException('Conexão Spotify cancelada.');
-      }
-    }
-    cancellation.check();
-    final collection =
-        await _playlists().read(url, cancelled: () => cancellation.cancelled);
-    return PlaylistTranscription.read(collection, cancellation);
+    return _importSources.transcribe(input, cancellation);
   }
 
   Future<void> saveTranscription(PlaylistTranscription transcription) =>
@@ -1048,13 +859,40 @@ class LibraryController extends ChangeNotifier {
 
   /// Adds captured audio after the playlist's last track. Nothing downloads
   /// until the user starts it from the playlist.
-  Future<bool> appendCapturedAudio(int collectionId, List<TrackDraft> drafts) =>
+  Future<bool> appendCapturedAudio(int collectionId, List<TrackDraft> drafts,
+          {ChooseDuplicate? chooseDuplicate,
+          Future<void> Function(List<Track>)? beforeRemoval}) =>
       _addition((token) async {
         token.check();
-        final ids = await repository.appendDrafts(collectionId, drafts);
-        return ids.length == 1
-            ? 'Áudio adicionado ao fim da playlist.'
-            : '${ids.length} áudios adicionados ao fim da playlist.';
+        if (drafts.isEmpty || drafts.length > 100) {
+          throw const FormatException('Adicione de 1 a 100 áudios por vez.');
+        }
+        final owner = await repository.collectionById(collectionId);
+        if (owner == null) {
+          throw const FormatException('Playlist não encontrada.');
+        }
+        final entries = drafts.map((draft) {
+          if (draft.sourceKind != SourceKind.webAudio ||
+              draft.recordingType != 'WEB_AUDIO' ||
+              !draft.sourceReady ||
+              draft.mediaUrl != draft.sourceUrl) {
+            throw const FormatException(
+                'Fonte de captura inválida. Analise o link novamente.');
+          }
+          return ResolvedMusicLink(
+              link: MusicLink.captured(draft.sourceUrl, draft.sourceId),
+              draft: draft,
+              pinned: true,
+              ready: true);
+        }).toList(growable: false);
+        return CollectionLinkAddition(repository).add(owner, entries,
+            choose: chooseDuplicate,
+            cancellation: token,
+            holdQueue: () => _holdQueueForReview = true,
+            run: () => null,
+            enqueue: false,
+            progress: _additionProgress,
+            beforeRemoval: beforeRemoval);
       });
 
   Future<int> createPlaylist(String name,
@@ -1078,7 +916,7 @@ class LibraryController extends ChangeNotifier {
     try {
       final entries = link.trim().isEmpty
           ? <ResolvedMusicLink>[]
-          : await _composer.resolve(link.trim(),
+          : await _importSources.compose(link.trim(),
               capacity: 10000, cancellation: token, onProgress: (value) {
               linkProgress = value;
               notifyListeners();
@@ -1505,20 +1343,9 @@ class LibraryController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void cancelPreparation() {
-    final token = _preparationCancellation;
-    if (token == null) return;
-    token.cancelled = true;
-    _preparationStatus = 'Interrompendo a conferência atual…';
-    notifyListeners();
-  }
+  void cancelPreparation() => _preparations.cancel();
 
-  void togglePreparationPause() {
-    final token = _preparationCancellation;
-    if (token == null || token.cancelled) return;
-    token.pauseMode = !token.pauseMode;
-    notifyListeners();
-  }
+  void togglePreparationPause() => _preparations.togglePause();
 
   @override
   void notifyListeners() {
@@ -1532,8 +1359,7 @@ class LibraryController extends ChangeNotifier {
     _refreshGeneration++;
     _searchGeneration++;
     _cancellation?.cancelled = true;
-    _preparationCancellation?.cancelled = true;
-    _preparationQueue.clear();
+    _preparations.dispose();
     _trackListing.clear();
     _importCancellation?.cancelled = true;
     _transferUpdates.dispose();

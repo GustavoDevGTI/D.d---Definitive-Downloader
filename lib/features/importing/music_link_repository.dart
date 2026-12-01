@@ -132,14 +132,22 @@ class MusicLinkRepository {
                 'UPDATE tracks SET source_id=?,recording_type=?,source_authorization=? WHERE id=?',
                 [
                   source?.sourceId ?? draft.sourceId,
-                  source?.recordingType ?? '',
+                  source?.recordingType ?? draft.recordingType,
                   entry.pinned &&
-                          [SourceKind.youtube, SourceKind.soundcloud]
-                              .contains(source?.kind)
+                          [
+                            SourceKind.youtube,
+                            SourceKind.soundcloud,
+                            SourceKind.webAudio
+                          ].contains(kind)
                       ? 'manualLink'
                       : 'catalog',
                   id
                 ]);
+            if (kind == SourceKind.webAudio) {
+              db.execute(
+                  "UPDATE tracks SET manual_mode='extractAudio' WHERE id=?",
+                  [id]);
+            }
             for (var i = 0; i < entry.alternatives.length; i++) {
               final c = entry.alternatives[i];
               db.execute(

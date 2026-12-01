@@ -1,13 +1,13 @@
 import 'dart:io';
 import 'package:path/path.dart' as p;
 import '../downloads/download_cancellation.dart';
-import '../downloads/download_file_name.dart';
 import '../downloads/playlist_exporter.dart';
 import '../library/data/library_repository.dart';
 import '../library/domain/models.dart';
 import '../../core/platform/desktop_files.dart';
 import '../../core/platform/platform_services.dart';
 import 'local_audio_formats.dart';
+import 'playlist_media_ownership.dart';
 
 /// Reversible removal with a relational crash journal; never touches originals
 /// imported from outside the collection or files shared by another occurrence.
@@ -20,40 +20,14 @@ class ReplacementMediaFiles {
   Future<String> stage(
       Collection owner, List<Track> tracks, DownloadCancellation token) async {
     final operation = '${DateTime.now().microsecondsSinceEpoch}';
-    // Playlists created since schema 18 reserve a folder named after them.
-    final reserved = await repository.database.run((db) =>
-        db.select('SELECT output_folder FROM collections WHERE id=?',
-            [owner.id]).firstOrNull?['output_folder'] as String? ??
-        '');
+    final ownership = PlaylistMediaOwnership(repository);
+    final replacing = tracks.map((track) => track.id).toSet();
     try {
       for (final t in tracks) {
         token.check();
         if (t.localPath.isEmpty) continue;
+        await ownership.verify(owner, t, replacing);
         final file = File(t.localPath);
-        final expected = '${safeSegment(owner.outputFolderName)} [${owner.id}]';
-        if (!p.isAbsolute(file.path) ||
-            (p.basename(file.parent.path) != expected &&
-                (reserved.isEmpty || !p.equals(file.parent.path, reserved))) ||
-            !localAudioExtensions
-                .contains(p.extension(file.path).toLowerCase())) {
-          throw const FormatException(
-              'O arquivo antigo está fora da pasta da playlist. Nada foi excluído.');
-        }
-        final allowed = await repository.database.run((db) =>
-            db.select(
-                'SELECT id FROM download_history WHERE track_id=? AND local_path=? AND category=\'music\'',
-                [
-                  t.id,
-                  t.localPath
-                ]).isNotEmpty &&
-            !db.select('SELECT id FROM tracks WHERE local_path=? AND id!=?', [
-              t.localPath,
-              t.id
-            ]).any((r) => !tracks.any((x) => x.id == r['id'])));
-        if (!allowed) {
-          throw const FormatException(
-              'O arquivo antigo não é exclusivo desta playlist. Nada foi excluído.');
-        }
         await files.stagePublicRemoval(operation, t.id, t.localPath);
         final type = await FileSystemEntity.type(file.path, followLinks: false);
         final publicOnly = type == FileSystemEntityType.notFound &&

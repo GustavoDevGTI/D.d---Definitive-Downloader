@@ -8,6 +8,7 @@ import 'collection_duplicates.dart';
 import 'music_link.dart';
 import 'music_link_repository.dart';
 import 'replacement_media_files.dart';
+import 'playlist_media_ownership.dart';
 
 class CollectionLinkAddition {
   const CollectionLinkAddition(this.repository);
@@ -84,10 +85,15 @@ class CollectionLinkAddition {
           await files.recover(operation: operation, updatePlaylist: false);
       if (!committed && warning != null) throw FormatException(warning);
     }
-    for (final directory in removed
+    final directories = removed
         .where((t) => t.localPath.isNotEmpty)
         .map((t) => p.dirname(t.localPath))
-        .toSet()) {
+        .toSet();
+    if (directories.isNotEmpty) {
+      directories
+          .addAll(await PlaylistMediaOwnership(repository).directories(owner));
+    }
+    for (final directory in directories) {
       try {
         if (await Directory(directory).exists()) {
           await PlaylistExporter(repository).export(owner.id, directory);

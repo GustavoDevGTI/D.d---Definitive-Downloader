@@ -15,6 +15,7 @@ import 'package:definitive_downloader/features/connections/application/deezer_co
 import 'package:definitive_downloader/features/downloads/download_service.dart';
 import 'package:definitive_downloader/features/downloads/music_download_service.dart';
 import 'package:definitive_downloader/features/importing/csv_importer.dart';
+import 'package:definitive_downloader/features/importing/collection_duplicates.dart';
 import 'package:definitive_downloader/features/importing/spotify_importer.dart';
 import 'package:definitive_downloader/features/library/application/library_controller.dart';
 import 'package:definitive_downloader/features/library/data/library_repository.dart';
@@ -319,6 +320,92 @@ void main() {
       library.dispose();
       await directory.delete(recursive: true);
     }
+  });
+
+  group('duplicatas recebidas da captura', () {
+    for (final incoming in [false, true]) {
+      test('revisão de lote: ${incoming ? 'substituir' : 'manter'} para todos',
+          () async {
+        final temp =
+            await Directory.systemTemp.createTemp('dd-capture-duplicates-');
+        final engine = CaptureFixtureEngine();
+        final library = await captureFixtureLibrary(temp, engine);
+        final controller = AudioCaptureController(library);
+        try {
+          await controller.analyze('https://example.org/page');
+          final owner = (await controller.saveAsPlaylist())!;
+          final previous = (await library.repository.page(owner.id)).items;
+          await controller.analyze('https://example.org/page');
+          var choices = 0;
+          expect(
+              await controller.addToPlaylist(owner, chooseDuplicate: (_) async {
+                choices++;
+                return DuplicateDecision(
+                    incoming
+                        ? DuplicateChoice.incoming
+                        : DuplicateChoice.existing,
+                    forAll: true);
+              }),
+              isTrue,
+              reason: controller.message);
+          expect(choices, 1);
+          final tracks = (await library.repository.page(owner.id)).items;
+          expect(tracks.length, 2);
+          expect(
+              tracks.map((t) => t.sourceId), previous.map((t) => t.sourceId));
+          if (incoming) {
+            expect(
+                tracks
+                    .map((t) => t.id)
+                    .toSet()
+                    .intersection(previous.map((t) => t.id).toSet()),
+                isEmpty);
+            expect(
+                tracks.every((t) =>
+                    t.hasManualSource &&
+                    t.recordingType == 'WEB_AUDIO' &&
+                    t.sourceAuthorization == SourceAuthorization.manualLink &&
+                    t.manualMode == ManualSourceMode.extractAudio),
+                isTrue);
+          } else {
+            expect(tracks.map((t) => t.id), previous.map((t) => t.id));
+          }
+          expect(engine.calls.any((call) => call['operation'] == 'download'),
+              isFalse);
+          expect(
+              await library.repository.database.run((db) =>
+                  db.select('SELECT * FROM download_run_additions').length),
+              0);
+        } finally {
+          controller.dispose();
+          library.dispose();
+          await _deleteTemp(temp);
+        }
+      });
+    }
+
+    test('cancelar conserva ocorrências e seleção da captura', () async {
+      final temp = await Directory.systemTemp.createTemp('dd-capture-cancel-');
+      final library = await captureFixtureLibrary(temp, CaptureFixtureEngine());
+      final controller = AudioCaptureController(library);
+      try {
+        await controller.analyze('https://example.org/page');
+        final owner = (await controller.saveAsPlaylist())!;
+        final previous = (await library.repository.page(owner.id)).items;
+        await controller.analyze('https://example.org/page');
+        expect(
+            await controller.addToPlaylist(owner,
+                chooseDuplicate: (_) async => null),
+            isFalse);
+        expect((await library.repository.page(owner.id)).items.map((t) => t.id),
+            previous.map((t) => t.id));
+        expect(controller.selected.length, 2);
+      } finally {
+        controller.dispose();
+        library.dispose();
+        await _deleteTemp(temp);
+      }
+    });
   });
 
   group('login de plataforma na captura', () {

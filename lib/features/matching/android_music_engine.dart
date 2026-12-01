@@ -114,9 +114,7 @@ class AndroidMusicEngine implements MusicEngine {
       final now = watch.elapsed;
       if (cancellation?.pauseMode != true) elapsed += now - last;
       last = now;
-      final limit = request['operation'] == 'download'
-          ? const Duration(minutes: 6)
-          : const Duration(seconds: 65);
+      final limit = engineTimeLimit(request['operation']);
       if (!stopping && (cancellation?.cancelled == true || elapsed > limit)) {
         stopping = true;
         timedOut = elapsed > limit;
@@ -124,7 +122,7 @@ class AndroidMusicEngine implements MusicEngine {
       }
       final paused = cancellation?.pauseMode == true;
       if (!stopping &&
-          request['operation'] == 'download' &&
+          engineTransfer(request['operation']) &&
           paused != previousPause) {
         previousPause = paused;
         unawaited(control('pause', paused));

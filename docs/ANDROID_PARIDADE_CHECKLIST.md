@@ -4,7 +4,7 @@ Pedido de 05/11/2026: todas as funções já operacionais do app devem funcionar
 
 Estados: **validado** (cenário Android executado), **parcial** (parte implementada ou validação faltante), **pendente** (integração faltante). “Validado” não significa todo aparelho/catálogo.
 
-Orientação posterior de 06/11/2026: testes humanos no APK somente depois de implementar a paridade das funções já operacionais no desktop. Até lá, continuar com testes automatizados essenciais/focados e emulador isolado; não pedir login, desbloqueio de sessão ou conferência manual de cada APK. Cadastro externo de OAuth, ensaio de conta real e aparelho físico são evidências distintas, sem marcá-los como aprovados por fixtures.
+Orientação posterior de 06/11/2026: testes humanos no APK somente depois de implementar a paridade das funções já operacionais no desktop. Até lá, continuar com testes automatizados essenciais/focados e emulador isolado; não pedir login, desbloqueio de sessão ou conferência manual de cada APK. Ensaio de conta real e aparelho físico são evidências distintas, sem marcá-los como aprovados por fixtures. O fluxo Spotify/PKCE antigo foi substituído pelo serviço de playlists públicas, conforme a seção 4.
 
 ## 1. Base Android e uso por toque
 
@@ -36,14 +36,16 @@ Orientação posterior de 06/11/2026: testes humanos no APK somente depois de im
 - [ ] Publicação/histórico — parcial: cópias SoundCloud e fila HTTP Android tiveram duração/tags, conclusão SQLite e M3U8. Na 0.1.55, três force-stops reais e quatro processos com HTTP de fixture passaram: publicação anterior ao commit reconciliada sem rede; recebimento parcial retomado por comando; revisão persistida e reposição somente após escolha e novo comando. Histórico, posições, ausência de cache completo e M3U8 final conferidos. Janelas adicionais de publicação/substituição e demais provedores/contas continuam pendentes.
 - [ ] Busca, filtros, ordenação, seleção, colunas ajustáveis/reset e listas contínuas com grande volume no dispositivo.
 
-## 4. Contas e importação de todas as origens presentes
+## 4. Contas e importação — fluxo atual (0.1.111)
 
-- [ ] Spotify — parcial: retorno Android próprio e PKCE implementados; origem/state, cofre nativo, restauração, refresh, cancelamento/timeout passaram automaticamente com respostas sintéticas no Android. Falta confirmar cadastro externo do novo redirect e autenticação/renovação reais; não reutiliza callback Windows.
-- [ ] Deezer — parcial: login em WebView privado com captura automática da sessão e cofre implementado na 0.1.56, sem campo ARL. Cookie HttpOnly sintético, origem permitida/impostora e limpeza passaram no Android; não é conta real nem validação de arquivo Deezer. Nenhuma credencial Windows foi lida/copiada para o Android.
-- [ ] Importar playlists Spotify autenticadas e playlists públicas Deezer, YouTube, YouTube Music e SoundCloud integralmente, com páginas lidas na importação. A 0.1.56 removeu leitura anônima/parcial do Spotify; solicita Spotify e depois Deezer no fluxo principal. Testes compartilhados de ordem/cancelamento passaram; ensaios reais por conta/origem continuam pendentes.
-- [ ] Conta Spotify: playlists privadas/colaborativas e sessão restaurada no Android.
-- [ ] Nova playlist vazia ou com link opcional; misturar listas/faixas/MP3, mantendo ordem e decisões de duplicatas.
-- [ ] Conferência automática, candidata exata antes das alternativas, destaque/filtros, usar versão, informar fonte manual e referência exata.
+- [ ] Spotify público — implementado via `ManagedSpotifyPlaylists`: o app envia o link por HTTPS ao Worker Cloudflare, que consulta a CheckLeaked/RapidAPI e devolve metadados completos. No fluxo padrão não há login Spotify no D.d, cliente OAuth, SDK ou callback/PKCE a cadastrar. Falta o ensaio completo com uma playlist real no Android nesta rodada; os cenários sintéticos não validam o provedor.
+- [ ] Spotify privado/indisponível — o serviço público não o lê. O app orienta tornar a playlist pública e repetir a importação. Validar o modal e a repetição no Android; não apresentar esse caso como autenticação Spotify pendente nem prometer importação privada. Trackhop é alternativa configurável, fora do fluxo padrão e sem hospedagem própria declarada.
+- [ ] Deezer — implementado login privado do app com usuário/e-mail e senha, captura automática de ARL e validação no motor antes de guardar no cofre. Nenhum campo ARL manual ou leitura de perfil do navegador. Login social fica desativado; conta criada com Google precisa ter senha Deezer. Fixture HttpOnly/origem/limpeza passou anteriormente; login e arquivo reais no Android continuam sem comprovação.
+- [ ] Oferta Deezer — após importar playlist Spotify/Deezer desconectado, permitir **Deixar para mais tarde** sem perder a playlist. Repetir a oferta na próxima importação enquanto desconectado. Abertura manual mostra Cancelar; conferência manual exige conectar, retomada automática respeita o adiamento. O fluxo sintético atualizado da 0.1.105 passou; validar com conta real depois.
+- [ ] Importar integralmente playlists públicas Deezer, YouTube, YouTube Music e SoundCloud — leitores compartilhados implementados, lendo páginas durante a importação. Falta completar ensaios Android reais por origem, inclusive metadados/contagem e cancelamento. YouTube Music público continua sem login obrigatório.
+- [ ] Nova playlist vazia ou com link opcional; mistura de listas, faixas e arquivos locais — implementado; completar os cenários por toque com manter/substituir/cancelar duplicatas.
+- [ ] Conferência automática, candidata exata antes das alternativas, destaque/filtros, usar versão, informar fonte manual e referência exata — implementado; evidência de fixtures não substitui comparação com catálogo real.
+- [ ] Captura com sessão — X, Instagram, TikTok e Facebook têm janela privada sob demanda e sessão no cofre; Bluesky/Pinterest são públicos. A 0.1.110 validou páginas sem conta e fixtures nativas, mas não autenticou uma conta real nem comprovou que o conteúdo restrito é liberado. Threads continua sem extrator.
 
 ## 5. Biblioteca, pastas e integração com Android
 
@@ -67,6 +69,13 @@ Uma função só muda para validada após seu fluxo real no Android, com testes 
 
 Transferir entre contas, backup, IA, captura de outras categorias e formatos especiais que ainda são planejados no Windows permanecem no plano de produto; não são capacidades já entregues que possam ser anunciadas como portadas agora.
 
-## Bloco em execução
+## Entregas atuais e validação adiada
 
-Checkpoints 0.1.49/0.1.50: base/motor; 0.1.51: fila/ordem/substituição; 0.1.52: contas/segundo plano; 0.1.53: Compartilhar/exportação; 0.1.54: destino SAF direto; 0.1.55: persistência após force-stop; 0.1.56: fluxo obrigatório Spotify/Deezer, login Deezer sem ARL manual e atalhos contextuais em Windows/Android, conforme `VERSAO_LOCAL_0_1_56.md`. Próximos: importações por origem, demais casos de fila/UI/sistema, configuração externa de contas e cenários físicos de SD. Testes humanos adiados até a paridade implementada; fixtures não comprovam contas ou todo catálogo.
+A 0.1.105 retomou o Android com smoke, fila, contas sintéticas, pastas e documentos SAF, segundo plano e recuperação após force-stop. A 0.1.110 publicou Windows e Android ARM64 e acrescentou captura, destino por playlist, login social restrito e Status Saver. Os detalhes e limites estão em `RELEASE_0_1_105.md` e `RELEASE_0_1_110.md`; evidências antigas não foram estendidas automaticamente a código novo.
+
+- [x] Status Saver com arquivos de fixture e seletor SAF real no emulador na 0.1.110: extração, descarte do vídeo mudo, playlist e limpeza temporária.
+- [ ] Status Saver com WhatsApp real/Business, seletor de fabricantes diferentes e telefone físico.
+- [ ] Destino individual de playlist e substituição de mídia do destino anterior no Android após as correções 0.1.111.
+- [ ] Adição da captura com duplicatas: manter, substituir, Fazer para todos e cancelar por toque após a 0.1.111.
+
+Pedido de 30/11/2026: nenhuma suíte, emulador ou teste humano nesta etapa de correções. Os cenários preparados na 0.1.111 aguardam execução posterior; não são resultados aprovados. A lista de contas/provedores reais está consolidada em `VALIDACAO_PENDENTE_0_1_111.md`.

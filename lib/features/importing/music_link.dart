@@ -1,12 +1,36 @@
 import '../library/domain/models.dart';
 import 'soundcloud_link.dart';
 
-enum MusicLinkKind { spotify, deezer, youtubeMusic, youtube, soundcloud, mp3 }
+enum MusicLinkKind {
+  spotify,
+  deezer,
+  youtubeMusic,
+  youtube,
+  soundcloud,
+  mp3,
+  webAudio
+}
 
 class MusicLink {
   const MusicLink(this.kind, this.url, this.id);
   final MusicLinkKind kind;
   final String url, id;
+
+  /// Already analyzed by Capturar áudio, never inferred from a pasted URL.
+  static MusicLink captured(String url, String id) {
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        !['http', 'https'].contains(uri.scheme) ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        url.length > 2048 ||
+        RegExp(r'[\x00-\x20]').hasMatch(url) ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(id)) {
+      throw const FormatException(
+          'Fonte de captura inválida. Analise o link novamente.');
+    }
+    return MusicLink(MusicLinkKind.webAudio, url, id);
+  }
 
   static MusicLink parse(String input) {
     final value = input.trim();
@@ -101,6 +125,8 @@ class MusicLink {
       MusicLinkKind.youtube => 'https://www.youtube.com/watch?v=$value',
       MusicLinkKind.soundcloud => 'https://soundcloud.com/$value',
       MusicLinkKind.mp3 => value,
+      MusicLinkKind.webAudio => throw const FormatException(
+          'Analise o link em Capturar áudio para identificar a gravação.'),
     });
   }
 

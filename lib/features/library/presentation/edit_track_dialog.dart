@@ -121,7 +121,8 @@ class _EditTrackDialogState extends State<EditTrackDialog> {
                                 decoration: const InputDecoration(
                                     labelText: 'Plataforma do link / ID'),
                                 items: [
-                                  for (final kind in MusicLinkKind.values)
+                                  for (final kind in MusicLinkKind.values.where(
+                                      (kind) => kind != MusicLinkKind.webAudio))
                                     DropdownMenuItem(
                                         value: kind,
                                         child: Text(switch (kind) {
@@ -132,7 +133,9 @@ class _EditTrackDialogState extends State<EditTrackDialog> {
                                           MusicLinkKind.youtube => 'YouTube',
                                           MusicLinkKind.soundcloud =>
                                             'SoundCloud',
-                                          MusicLinkKind.mp3 => 'MP3 direto'
+                                          MusicLinkKind.mp3 => 'MP3 direto',
+                                          MusicLinkKind.webAudio =>
+                                            'Captura de áudio'
                                         }))
                                 ],
                                 onChanged: _saving

@@ -251,7 +251,7 @@ void main() {
       expect(
           await library.database
               .run((db) => db.select('PRAGMA user_version').first.values.first),
-          18);
+          20);
       expect(
           await library.database
               .run((db) => db.select('PRAGMA quick_check').first.values.first),

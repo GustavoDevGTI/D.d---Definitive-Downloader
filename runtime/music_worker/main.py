@@ -10,6 +10,7 @@ import youtube_music
 import soundcloud_catalog
 import soundcloud_audio
 import capture_audio
+import capture_media
 import status_audio
 from audio_files import finish
 from transfer_control import TransferControl
@@ -22,6 +23,10 @@ def execute(request, control=None):
     operation = request.get('operation')
     if operation == 'captureAnalyze':
         return capture_audio.analyze(request.get('url'), request.get('session'))
+    if operation == 'mediaAnalyze':
+        return capture_media.analyze(request.get('url'), request.get('session'))
+    if operation == 'mediaDownload':
+        return capture_media.download(request, control, ffmpeg_path())
     if operation == 'extractAudio':
         return status_audio.extract(request, ffmpeg_path())
     if operation == 'health':
@@ -95,7 +100,7 @@ def main():
         if not isinstance(request, dict):
             raise MusicError('Requisição inválida.')
         control = TransferControl()
-        if request.get('operation') == 'download':
+        if request.get('operation') in ('download', 'mediaDownload'):
             control.listen(input_stream)
         result = execute(request, control)
         emit('result', result=result)

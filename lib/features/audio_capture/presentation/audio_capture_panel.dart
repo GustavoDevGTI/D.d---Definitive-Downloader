@@ -6,6 +6,8 @@ import '../../library/application/library_controller.dart';
 import '../../library/domain/models.dart';
 import '../../library/presentation/playlist_destination.dart';
 import '../../library/presentation/playlist_picker_dialog.dart';
+import '../../library/presentation/duplicate_music_dialog.dart';
+import '../../player/presentation/player_scope.dart';
 import '../../workspace/presentation/download_action_button.dart';
 import '../../workspace/presentation/link_entry_panel.dart';
 import '../../workspace/presentation/workspace_components.dart';
@@ -80,7 +82,11 @@ class _AudioCapturePanelState extends State<AudioCapturePanel> {
     final playlist = await pickPlaylist(context,
         title: 'Adicionar a playlist', search: widget.library.searchPlaylists);
     if (playlist == null || !mounted) return;
-    await _controller.addToPlaylist(playlist);
+    final player = PlayerScope.of(context);
+    await _controller.addToPlaylist(playlist,
+        chooseDuplicate: (conflict) async =>
+            mounted ? chooseDuplicateMusic(context, conflict) : null,
+        beforeRemoval: player?.discardTracks);
     await _notice();
   }
 

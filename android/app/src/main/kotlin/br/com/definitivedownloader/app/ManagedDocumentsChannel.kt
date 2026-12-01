@@ -108,8 +108,11 @@ class ManagedDocumentsChannel(context: Context, messenger: BinaryMessenger) {
         executor.execute {
             try {
                 val uri = jobs.uri(path)?.let(Uri::parse) ?: FileProvider.getUriForFile(activity, "${activity.packageName}.files", File(path).also { require(it.isFile) })
+                // Photos and videos open in their own viewers; music keeps MP3.
+                val type = android.webkit.MimeTypeMap.getSingleton()
+                    .getMimeTypeFromExtension(File(path).extension.lowercase()) ?: "audio/mpeg"
                 handler.post {
-                    try { activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "audio/mpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); result.success(null) }
+                    try { activity.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); result.success(null) }
                     catch (_: Exception) { result.error("open", "Nenhum aplicativo disponível para este arquivo.", null) }
                 }
             } catch (_: Exception) { handler.post { result.error("open", "Arquivo público indisponível. Confira acesso e destino.", null) } }

@@ -4,6 +4,7 @@ import '../../../core/application/operation_message.dart';
 import '../../downloads/download_cancellation.dart';
 import '../../downloads/download_file_name.dart';
 import '../../library/domain/models.dart';
+import '../../importing/collection_duplicates.dart';
 import '../../library/application/library_controller.dart';
 import '../data/audio_capture_service.dart';
 import '../data/capture_sessions.dart';
@@ -269,10 +270,13 @@ class AudioCaptureController extends ChangeNotifier {
       });
 
   /// Adds the selected audios to the end of an existing playlist.
-  Future<bool> addToPlaylist(Collection playlist) async =>
+  Future<bool> addToPlaylist(Collection playlist,
+          {ChooseDuplicate? chooseDuplicate,
+          Future<void> Function(List<Track>)? beforeRemoval}) async =>
       await _submit(() async {
         final added = await library.appendCapturedAudio(
-            playlist.id, result!.drafts(selected));
+            playlist.id, result!.drafts(selected),
+            chooseDuplicate: chooseDuplicate, beforeRemoval: beforeRemoval);
         message =
             added ? '${library.message} (${playlist.name})' : library.message;
         if (added) selected.clear();

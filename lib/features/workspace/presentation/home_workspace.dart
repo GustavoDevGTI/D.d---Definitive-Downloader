@@ -23,24 +23,12 @@ class HomeWorkspace extends StatelessWidget {
                 ? constraints.maxWidth
                 : (constraints.maxWidth - 28) / 3;
             return Wrap(spacing: 14, runSpacing: 12, children: [
-              _shortcut(
-                  width,
-                  'Importar playlist',
-                  AppColors.accentActive,
-                  AppColors.accentSoft,
-                  onImportPlaylist),
-              _shortcut(
-                  width,
-                  'Minhas coleções',
-                  AppColors.music,
-                  AppColors.musicSoft,
-                  () => onNavigate(AppSection.music, 0)),
-              _shortcut(
-                  width,
-                  'Meus arquivos',
-                  AppColors.ink,
-                  AppColors.musicSoft,
-                  () => onNavigate(AppSection.files, 0)),
+              _shortcut(width, 'Importar playlist', AppColors.accentActive,
+                  AppColors.accentSoft, onImportPlaylist),
+              _shortcut(width, 'Minhas coleções', AppColors.music,
+                  AppColors.musicSoft, () => onNavigate(AppSection.music, 0)),
+              _shortcut(width, 'Meus arquivos', AppColors.ink,
+                  AppColors.musicSoft, () => onNavigate(AppSection.files, 0)),
             ]);
           }),
           const SizedBox(height: 32),
@@ -85,8 +73,8 @@ class HomeWorkspace extends StatelessWidget {
               Icons.queue_music_rounded,
               '${summary.active} em andamento',
               () => onNavigate(AppSection.music, 2)),
-          _queue('Vídeos e fotos', Icons.perm_media_outlined,
-              null, () => onNavigate(AppSection.media, 1)),
+          _queue('Vídeos e fotos', Icons.perm_media_outlined, null,
+              () => onNavigate(AppSection.media, 2)),
           const SizedBox(height: 24),
           Row(children: [
             const Expanded(
@@ -184,7 +172,9 @@ class HomeWorkspace extends StatelessWidget {
           title: Text(title,
               style:
                   const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          subtitle: subtitle == null ? null : Text(subtitle,
-              style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+          subtitle: subtitle == null
+              ? null
+              : Text(subtitle,
+                  style: const TextStyle(fontSize: 11, color: AppColors.muted)),
           onTap: action);
 }

@@ -49,7 +49,7 @@ class WindowsMusicEngine implements MusicEngine {
     var terminating = false;
     var timedOut = false;
     var pauseSent = false;
-    var controlsOpen = request['operation'] == 'download';
+    var controlsOpen = engineTransfer(request['operation']);
     var elapsed = Duration.zero;
     final clock = Stopwatch()..start();
     var lastTick = Duration.zero;
@@ -65,9 +65,7 @@ class WindowsMusicEngine implements MusicEngine {
       final now = clock.elapsed;
       if (cancellation?.pauseMode != true) elapsed += now - lastTick;
       lastTick = now;
-      final limit = request['operation'] == 'download'
-          ? const Duration(minutes: 6)
-          : const Duration(seconds: 65);
+      final limit = engineTimeLimit(request['operation']);
       if (elapsed >= limit) {
         timedOut = true;
         unawaited(stop());
@@ -159,7 +157,7 @@ class WindowsMusicEngine implements MusicEngine {
     } finally {
       timer.cancel();
       controlsOpen = false;
-      if (request['operation'] == 'download') {
+      if (engineTransfer(request['operation'])) {
         try {
           await process.stdin.close();
         } catch (_) {/* Owned worker exited. */}
@@ -173,3 +171,15 @@ class WindowsMusicEngine implements MusicEngine {
     }
   }
 }
+
+/// Operations that transfer a file accept pause controls and run longer.
+bool engineTransfer(Object? operation) =>
+    operation == 'download' || operation == 'mediaDownload';
+
+Duration engineTimeLimit(Object? operation) => switch (operation) {
+      'download' => const Duration(minutes: 6),
+      // Videos may reach 2 GB; the time paused does not count.
+      'mediaDownload' => const Duration(minutes: 60),
+      'mediaAnalyze' => const Duration(seconds: 90),
+      _ => const Duration(seconds: 65),
+    };

@@ -148,6 +148,7 @@ class CollectionDuplicates {
       SourceKind.deezerFull => 'deezer',
       SourceKind.youtube || SourceKind.youtubeMusic => 'youtube',
       SourceKind.soundcloud => 'soundcloud',
+      SourceKind.webAudio => 'webAudio',
       _ => '',
     };
     if (platform.isNotEmpty) return {'ref:$platform:$id'};

@@ -58,6 +58,31 @@
                 <data android:mimeType="audio/*" />
             </intent-filter>
         </activity>
+        <!-- Capturar mídias from outside the app: a share target and the
+             button of the link capture notification. An invisible window in
+             its own task reads the link and closes, so the other app returns. -->
+        <activity
+            android:name=".LinkReceiverActivity"
+            android:label="Capturar mídias (D.d)"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity="br.com.definitivedownloader.links"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="standard">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".ClipboardLinkActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:taskAffinity="br.com.definitivedownloader.links"
+            android:excludeFromRecents="true"
+            android:noHistory="true" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

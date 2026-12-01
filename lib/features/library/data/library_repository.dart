@@ -99,34 +99,6 @@ class LibraryRepository {
         }
       });
 
-  /// Appends drafts after the last occurrence, without touching the others.
-  /// The new occurrences are not part of a running download queue.
-  Future<List<int>> appendDrafts(int id, List<TrackDraft> drafts) =>
-      database.run((db) {
-        if (drafts.isEmpty || drafts.length > 100) {
-          throw const FormatException('Adicione de 1 a 100 faixas por vez.');
-        }
-        db.execute('BEGIN IMMEDIATE');
-        try {
-          if (db.select('SELECT 1 FROM collections WHERE id=?', [id]).isEmpty) {
-            throw const FormatException('Playlist não encontrada.');
-          }
-          final size = db.select(
-              'SELECT COUNT(*) AS n,COALESCE(MAX(position),0) AS last FROM tracks WHERE collection_id=?',
-              [id]).single;
-          if ((size['n'] as int) + drafts.length > 10000) {
-            throw const FormatException(
-                'Limite de 10.000 faixas por playlist.');
-          }
-          final ids = _insertDrafts(db, id, size['last'] as int, drafts);
-          db.execute('COMMIT');
-          return ids;
-        } catch (_) {
-          rollbackAfterFailure(db);
-          rethrow;
-        }
-      });
-
   List<int> _insertDrafts(
       Database db, int id, int start, List<TrackDraft> batch) {
     final ids = <int>[];

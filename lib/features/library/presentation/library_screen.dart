@@ -14,6 +14,14 @@ import '../application/library_controller.dart';
 import '../../workspace/application/workspace_controller.dart';
 import '../../workspace/domain/workspace_models.dart';
 import '../../workspace/presentation/capture_workspace.dart';
+import '../../media_capture/application/media_downloads_controller.dart';
+import '../../media_capture/data/media_capture_service.dart';
+import '../../media_capture/data/media_files.dart';
+import '../../media_capture/data/media_repository.dart';
+import '../../media_capture/data/shared_media_links.dart';
+import '../../media_capture/presentation/media_capture_panel.dart';
+import '../../media_capture/presentation/media_collections_workspace.dart';
+import '../../media_capture/presentation/media_downloads_workspace.dart';
 import '../../workspace/presentation/download_workspace.dart';
 import '../../workspace/presentation/history_workspace.dart';
 import '../../workspace/presentation/home_workspace.dart';
@@ -47,6 +55,17 @@ class LibraryScreen extends StatefulWidget {
 
 class _LibraryScreenState extends State<LibraryScreen> {
   late final _workspace = WorkspaceController(widget.controller);
+  late final _media = MediaDownloadsController(
+      repository: MediaRepository(widget.controller.repository.database),
+      service: widget.controller.music == null
+          ? null
+          : MediaCaptureService(widget.controller.music!.engine),
+      sessions: widget.controller.captureSessions,
+      defaultRoot: widget.controller.files.defaultDownloadsRoot,
+      canChooseFolder: MediaFiles.choosesFolder);
+
+  /// Android: links shared with Capturar mídias from other apps.
+  final _sharedLinks = SharedMediaLinks.forPlatform();
   late AppSection _section =
       widget.initialPlaylist.isEmpty ? AppSection.home : AppSection.music;
   int _musicTab = 0, _mediaTab = 0;
@@ -62,6 +81,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     _inspectorRequest = widget.controller.inspectorRequest;
     widget.controller.addListener(_requestInspector);
     unawaited(_workspace.refresh());
+    unawaited(_media.load());
     if (widget.showConnectionsOnStart && widget.connections != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _showConnections();
@@ -74,6 +94,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
     widget.controller.accounts?.requestLogin = null;
     widget.controller.removeListener(_requestInspector);
     _workspace.dispose();
+    _media.dispose();
+    _sharedLinks?.dispose();
     widget.player?.dispose();
     super.dispose();
   }
@@ -141,7 +163,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     });
     if (section == AppSection.music && tab == 2) {
       unawaited(_workspace.setCategory(ContentCategory.music));
-    } else if (section == AppSection.media && tab == 1) {
+    } else if (section == AppSection.media && tab == 2) {
       unawaited(_workspace.setCategory(ContentCategory.media));
     } else {
       unawaited(_workspace.refresh());
@@ -379,7 +401,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               if (MediaQuery.viewInsetsOf(context).bottom == 0 ||
                   MediaQuery.sizeOf(context).height >= 500)
                 CategoryTabs(
-                  labels: const ['Capturar mídias', 'Downloads'],
+                  labels: const ['Coleções', 'Capturar mídias', 'Downloads'],
                   selected: _mediaTab,
                   onSelect: (tab) => _navigate(AppSection.media, tab),
                 ),
@@ -387,13 +409,41 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 child: IndexedStack(
                   index: _mediaTab,
                   children: [
-                    const CaptureWorkspace(category: ContentCategory.media),
-                    DownloadWorkspace(
-                      controller: _workspace,
-                      keyboardOpen: MediaQuery.viewInsetsOf(context).bottom > 0,
-                      category: ContentCategory.media,
-                      onCapture: () => _navigate(AppSection.media, 0),
+                    MediaCollectionsWorkspace(
+                      controller: _media,
+                      pickFolder: widget.controller.pickDestinationRoot,
+                      openFolder: widget.controller.files.openFolder,
+                      openFile: widget.controller.files.openSavedFile,
+                      displayPath: widget.controller.displayPath,
+                      onCapture: () => _navigate(AppSection.media, 1),
                     ),
+                    if (widget.controller.music == null)
+                      const CaptureWorkspace(category: ContentCategory.media)
+                    else
+                      MediaCapturePanel(
+                        downloads: _media,
+                        shared: _sharedLinks,
+                        pickFolder: widget.controller.pickDestinationRoot,
+                        displayPath: widget.controller.displayPath,
+                        onDownloads: () => _navigate(AppSection.media, 2),
+                        onOpenPage: (page) =>
+                            unawaited(widget.controller.openPage(page)),
+                      ),
+                    if (widget.controller.music == null)
+                      DownloadWorkspace(
+                        controller: _workspace,
+                        keyboardOpen:
+                            MediaQuery.viewInsetsOf(context).bottom > 0,
+                        category: ContentCategory.media,
+                        onCapture: () => _navigate(AppSection.media, 1),
+                      )
+                    else
+                      MediaDownloadsWorkspace(
+                        controller: _media,
+                        openFolder: widget.controller.files.openFolder,
+                        displayPath: widget.controller.displayPath,
+                        onCapture: () => _navigate(AppSection.media, 1),
+                      ),
                   ],
                 ),
               ),

@@ -14,6 +14,9 @@ class MusicLinkCatalog {
   final SoundCloudCatalog? soundcloud;
 
   Future<ResolvedMusicLink> resolve(MusicLink link) async {
+    if (link.kind == MusicLinkKind.webAudio) {
+      throw const FormatException('Analise o link em Capturar áudio.');
+    }
     if (link.kind == MusicLinkKind.soundcloud) {
       final draft = await (soundcloud ?? SoundCloudCatalog()).track(link.url);
       return ResolvedMusicLink(
