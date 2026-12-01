@@ -21,6 +21,7 @@ import '../../media_capture/data/media_repository.dart';
 import '../../media_capture/data/shared_media_links.dart';
 import '../../media_capture/presentation/media_capture_panel.dart';
 import '../../media_capture/presentation/media_collections_workspace.dart';
+import '../../music_search/presentation/music_search_workspace.dart';
 import '../../media_capture/presentation/media_downloads_workspace.dart';
 import '../../workspace/presentation/download_workspace.dart';
 import '../../workspace/presentation/history_workspace.dart';
@@ -69,6 +70,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
   late AppSection _section =
       widget.initialPlaylist.isEmpty ? AppSection.home : AppSection.music;
   int _musicTab = 0, _mediaTab = 0;
+
+  /// Músicas: Coleções, Capturar áudio, Pesquisar, Downloads.
+  static const _musicDownloads = 3;
   int _inspectorRequest = 0;
   int _playlistImportRequest = 0;
   int _playlistOpenRequest = 0;
@@ -161,7 +165,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       if (section == AppSection.music) _musicTab = tab;
       if (section == AppSection.media) _mediaTab = tab;
     });
-    if (section == AppSection.music && tab == 2) {
+    if (section == AppSection.music && tab == _musicDownloads) {
       unawaited(_workspace.setCategory(ContentCategory.music));
     } else if (section == AppSection.media && tab == 2) {
       unawaited(_workspace.setCategory(ContentCategory.media));
@@ -329,10 +333,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
               MediaQuery.sizeOf(context).height < 500
           ? const SizedBox.shrink()
           : CategoryTabs(
-              labels: const ['Coleções', 'Capturar áudio', 'Downloads'],
+              labels: const [
+                'Coleções',
+                'Capturar áudio',
+                'Pesquisar',
+                'Downloads'
+              ],
               selected: _musicTab,
-              dense: _musicTab == 2 && MediaQuery.sizeOf(context).width >= 780,
-              bottomSpacing: _musicTab == 2 ? 8 : 20,
+              dense: _musicTab == _musicDownloads &&
+                  MediaQuery.sizeOf(context).width >= 780,
+              bottomSpacing: _musicTab == _musicDownloads ? 8 : 20,
               onBack: onBack,
               onSelect: (tab) => _navigate(AppSection.music, tab),
             );
@@ -373,13 +383,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       },
                       onConnections:
                           widget.connections == null ? null : _showConnections,
-                      onDownloads: () => _navigate(AppSection.music, 2),
+                      onDownloads: () =>
+                          _navigate(AppSection.music, _musicDownloads),
                     ),
                     CaptureWorkspace(
                       category: ContentCategory.music,
                       library: widget.controller,
-                      onDownloads: () => _navigate(AppSection.music, 2),
+                      onDownloads: () =>
+                          _navigate(AppSection.music, _musicDownloads),
                       onOpen: (_) {
+                        setState(() => _playlistOpenRequest++);
+                        _navigate(AppSection.music);
+                      },
+                    ),
+                    MusicSearchWorkspace(
+                      library: widget.controller,
+                      onDownloads: () =>
+                          _navigate(AppSection.music, _musicDownloads),
+                      onOpen: (playlist) async {
+                        await widget.controller.openCollection(playlist);
+                        if (!mounted) return;
                         setState(() => _playlistOpenRequest++);
                         _navigate(AppSection.music);
                       },

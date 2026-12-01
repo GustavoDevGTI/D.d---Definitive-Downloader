@@ -35,7 +35,8 @@ class ListeningActions extends StatelessWidget {
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 padding: const EdgeInsets.all(6),
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppDensity.of(context).radius))),
+                    borderRadius:
+                        BorderRadius.circular(AppDensity.of(context).radius))),
             icon: Icon(icon, size: AppDensity.of(context).icon));
     return Wrap(
         spacing: 3,

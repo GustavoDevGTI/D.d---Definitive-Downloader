@@ -72,7 +72,7 @@ class HomeWorkspace extends StatelessWidget {
               'Músicas',
               Icons.queue_music_rounded,
               '${summary.active} em andamento',
-              () => onNavigate(AppSection.music, 2)),
+              () => onNavigate(AppSection.music, 3)),
           _queue('Vídeos e fotos', Icons.perm_media_outlined, null,
               () => onNavigate(AppSection.media, 2)),
           const SizedBox(height: 24),

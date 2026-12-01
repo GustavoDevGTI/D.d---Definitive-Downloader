@@ -181,6 +181,28 @@ class MusicPlayerController extends ChangeNotifier {
     }
   }
 
+  /// Listens to a song found by Pesquisar, before it is in any playlist.
+  Future<void> listenFound(Candidate candidate) async {
+    final request = ++_request;
+    loading = true;
+    message = '';
+    _notify();
+    try {
+      final item = await library.found(candidate);
+      if (request != _request || _disposed) return;
+      if (item == null) {
+        throw const FormatException('Sem prévia disponível.');
+      }
+      await _setQueue([item], 0, request);
+    } catch (_) {
+      if (request == _request) {
+        loading = false;
+        message = 'Prévia indisponível. Abra a página desta versão.';
+        _notify();
+      }
+    }
+  }
+
   Future<void> playHistory(HistoryEntry entry) async {
     final request = ++_request;
     await _setQueue([library.history(entry)], 0, request);

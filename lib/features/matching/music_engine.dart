@@ -181,5 +181,8 @@ Duration engineTimeLimit(Object? operation) => switch (operation) {
       // Videos may reach 2 GB; the time paused does not count.
       'mediaDownload' => const Duration(minutes: 60),
       'mediaAnalyze' => const Duration(seconds: 90),
+      // YouTube's signature check runs in QuickJS on Android, slower than on
+      // Windows; "Ouvir" waits up to 3 minutes before giving up.
+      'streamUrl' => const Duration(minutes: 3),
       _ => const Duration(seconds: 65),
     };

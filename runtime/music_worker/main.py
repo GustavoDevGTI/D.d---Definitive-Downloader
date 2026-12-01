@@ -11,6 +11,7 @@ import soundcloud_catalog
 import soundcloud_audio
 import capture_audio
 import capture_media
+import stream_audio
 import status_audio
 from audio_files import finish
 from transfer_control import TransferControl
@@ -27,6 +28,8 @@ def execute(request, control=None):
         return capture_media.analyze(request.get('url'), request.get('session'))
     if operation == 'mediaDownload':
         return capture_media.download(request, control, ffmpeg_path())
+    if operation == 'streamUrl':
+        return stream_audio.stream_url(request, ffmpeg_path())
     if operation == 'extractAudio':
         return status_audio.extract(request, ffmpeg_path())
     if operation == 'health':

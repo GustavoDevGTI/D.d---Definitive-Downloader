@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'app/definitive_downloader_app.dart';
@@ -29,6 +30,7 @@ import 'features/connections/application/music_account_access.dart';
 import 'features/downloads/music_download_service.dart';
 import 'features/matching/music_engine.dart';
 import 'features/matching/music_resolver.dart';
+import 'features/matching/music_stream.dart';
 import 'features/audio_capture/data/capture_sessions.dart';
 
 Future<void> main(List<String> arguments) async {
@@ -81,7 +83,11 @@ Future<void> main(List<String> arguments) async {
               captureSessions: captureSessions)));
   await controller.initialize(example: arguments.contains('--example'));
   final player = MusicPlayerController(
-      PlayerLibrary(database, files: files), createAudioEngine(), files);
+      PlayerLibrary(database,
+          files: files,
+          stream: MusicStream(engine, temporary: getTemporaryDirectory).url),
+      createAudioEngine(),
+      files);
   await player.initialize();
   if (Platform.isAndroid) AndroidBackground(controller, player);
   final playlistArgument =

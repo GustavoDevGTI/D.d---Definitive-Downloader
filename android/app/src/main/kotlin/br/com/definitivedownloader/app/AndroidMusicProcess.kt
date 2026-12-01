@@ -49,6 +49,10 @@ class AndroidMusicProcess(private val context: Context, private val payload: Str
         // Transfers keep stdin open for pause/cancel controls.
         val download = request.optString("operation") in listOf("download", "mediaDownload")
         if (download) verifyStaging(request.getString("directory"))
+        // "Ouvir" on Android joins SoundCloud's segmented stream in an app folder.
+        if (request.optString("operation") == "streamUrl" && request.has("directory")) {
+            verifyStaging(request.getString("directory"))
+        }
         if (request.optString("operation") == "extractAudio") {
             verifyStaging(request.getString("directory"))
             verifyStatusCopy(request.getString("path"))

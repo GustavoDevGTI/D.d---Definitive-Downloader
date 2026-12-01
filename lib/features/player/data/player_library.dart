@@ -58,8 +58,12 @@ String publicReference(String raw) {
 
 class PlayerLibrary {
   const PlayerLibrary(this.database,
-      {this.http = const BoundedHttp(), this.files});
+      {this.http = const BoundedHttp(), this.files, this.stream});
   final DesktopFiles? files;
+
+  /// Plays YouTube, YouTube Music and SoundCloud songs from the platform's
+  /// own audio, prepared by the engine; null where there is no engine.
+  final Future<Uri?> Function(Candidate candidate)? stream;
   final AppDatabase database;
   final BoundedHttp http;
   String referenceFor(Track t) {
@@ -141,6 +145,12 @@ class PlayerLibrary {
       final own = await localFor(track);
       if (own != null) return own;
     }
+    return found(candidate);
+  }
+
+  /// A song found by Pesquisar: a saved copy of that exact version first,
+  /// then the online preview when the source has one.
+  Future<AudioItem?> found(Candidate candidate) async {
     final matches = await database.run((db) => db
         .select(
             "SELECT * FROM tracks WHERE media_url=? AND source_kind=? AND status='completed' AND local_path!='' ORDER BY id LIMIT 20",
@@ -174,6 +184,23 @@ class PlayerLibrary {
           artist: c.artist,
           uri: ref,
           reference: ref,
+          kind: PlaybackKind.remote);
+    }
+    final stream = this.stream;
+    if (stream != null &&
+        (c.kind == SourceKind.youtube ||
+            c.kind == SourceKind.youtubeMusic ||
+            c.kind == SourceKind.soundcloud)) {
+      final reference = publicReference(c.pageUrl);
+      final url = reference.isEmpty ? null : await stream(c);
+      if (url == null) return null;
+      return AudioItem(
+          id: 'stream-$reference',
+          title: c.title,
+          artist: c.artist,
+          uri: url.toString(),
+          reference: reference,
+          duration: Duration(milliseconds: c.durationMs),
           kind: PlaybackKind.remote);
     }
     if (c.kind != SourceKind.deezerFull && c.kind != SourceKind.preview) {
