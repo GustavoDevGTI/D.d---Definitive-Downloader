@@ -343,18 +343,28 @@ class _Results extends StatelessWidget {
                           style: const TextStyle(
                               fontSize: 12, color: AppColors.muted))),
                 ]),
-                ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 220),
-                    child: DropdownButton<SearchSource?>(
-                        key: const ValueKey('music-search-filter'),
-                        value: c.filter,
+                // Same field as the collection's "Mostrar" filter.
+                SizedBox(
+                    width: 168,
+                    child: DropdownButtonFormField<SearchSource?>(
+                        key: ValueKey('music-search-filter-${c.filter?.name}'),
+                        initialValue: c.filter,
                         isExpanded: true,
-                        underline: const SizedBox.shrink(),
-                        borderRadius: BorderRadius.circular(8),
+                        style: const TextStyle(
+                            fontFamily: 'Manrope',
+                            fontSize: 12,
+                            color: AppColors.ink),
+                        menuMaxHeight: 280,
+                        decoration: const InputDecoration(
+                            labelText: 'Fonte',
+                            contentPadding: EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 10)),
                         onChanged: c.setFilter,
                         items: [
                           const DropdownMenuItem(
-                              value: null, child: Text('Todas as fontes')),
+                              value: null,
+                              child: Text('Todas',
+                                  overflow: TextOverflow.ellipsis)),
                           for (final source in SearchSource.values)
                             DropdownMenuItem(
                                 value: source,

@@ -48,38 +48,66 @@ class AndroidMusicEngine implements MusicEngine {
   final _operations = <String, _AndroidOperation>{};
   var _serial = 0;
   bool _available = false;
+  bool _checking = true;
   String initializationError = '';
-  @override
-  bool get available => _available;
 
-  static Future<AndroidMusicEngine> installed() async {
+  /// Completes when the capability check ends, whatever its result.
+  late final Future<void> ready;
+
+  /// Optimistic while the check runs: operations asked meanwhile wait for it
+  /// in [call] instead of failing, and become unavailable if it fails.
+  @override
+  bool get available => _checking || _available;
+
+  /// Starts the engine without waiting for it. After an update the native
+  /// side unpacks the runtime first, which takes minutes on slower phones;
+  /// the app must not stay on the launch screen meanwhile.
+  static AndroidMusicEngine start() {
     final engine = AndroidMusicEngine._();
+    engine.ready = engine._checkHealth();
+    return engine;
+  }
+
+  /// Starts the engine and waits for the capability check.
+  static Future<AndroidMusicEngine> installed() async {
+    final engine = start();
+    await engine.ready;
+    return engine;
+  }
+
+  Future<void> _checkHealth() async {
     try {
-      final response = await engine._call({'operation': 'health'});
-      engine._available = response['ready'] == true &&
+      final response = await _call({'operation': 'health'});
+      _available = response['ready'] == true &&
           response['protocol'] == 1 &&
           response['platform'] == 'android' &&
           response['codecValidated'] == true &&
           response['blockVectorValidated'] == true;
-      if (!engine._available) {
-        engine.initializationError =
+      if (!_available) {
+        initializationError =
             'O motor musical Android não passou na validação de capacidade.';
       }
     } catch (_) {
-      engine.initializationError =
-          'Não foi possível iniciar o motor musical Android.';
+      initializationError = 'Não foi possível iniciar o motor musical Android.';
+    } finally {
+      _checking = false;
     }
-    return engine;
   }
 
   @override
   Future<Map<String, dynamic>> call(Map<String, dynamic> request,
       {DownloadCancellation? cancellation,
       void Function(String)? onStage,
-      void Function(TransferProgress)? onProgress}) {
+      void Function(TransferProgress)? onProgress}) async {
+    if (_checking) {
+      onStage?.call('Preparando o motor musical');
+      await ready;
+      cancellation?.check();
+    }
     if (!_available) {
-      throw const FormatException(
-          'O motor musical Android não está disponível.');
+      throw FormatException(initializationError.isEmpty
+          ? 'O motor musical Android não está disponível.'
+          : initializationError);
     }
     return _call(request,
         cancellation: cancellation, onStage: onStage, onProgress: onProgress);

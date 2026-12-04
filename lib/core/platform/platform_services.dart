@@ -11,7 +11,8 @@ DesktopFiles createPlatformFiles() =>
 
 Future<MusicEngine> createMusicEngine() async {
   if (Platform.isWindows) return WindowsMusicEngine.installed();
-  if (Platform.isAndroid) return AndroidMusicEngine.installed();
+  // Not awaited: the first frame must not wait for the Android runtime.
+  if (Platform.isAndroid) return AndroidMusicEngine.start();
   return const UnavailableMusicEngine();
 }
 

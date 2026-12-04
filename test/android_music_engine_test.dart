@@ -121,4 +121,39 @@ void main() {
     await expectLater(engine.call({'operation': 'download'}),
         throwsA(isA<FormatException>()));
   });
+
+  test('abertura não espera o motor: operações aguardam a checagem', () async {
+    final healthReply = Completer<String>();
+    final operations = <String>[];
+    binding.setMockMethodCallHandler(AndroidMusicEngine.channel, (call) async {
+      if (call.method != 'run') return null;
+      final args = Map<String, dynamic>.from(call.arguments as Map);
+      final operation = (jsonDecode(args['request']) as Map)['operation'];
+      operations.add('$operation');
+      if (operation == 'health') return healthReply.future;
+      return jsonEncode({'candidates': []});
+    });
+    // The runtime may still be unpacking: start() returns at once.
+    final engine = AndroidMusicEngine.start();
+    expect(engine.available, isTrue);
+    final stages = <String>[];
+    final search = engine.call({'operation': 'search'}, onStage: stages.add);
+    await Future<void>.delayed(Duration.zero);
+    expect(operations, ['health']);
+    healthReply.complete(jsonEncode(health));
+    expect(await search, {'candidates': []});
+    expect(operations, ['health', 'search']);
+    expect(stages, contains('Preparando o motor musical'));
+  });
+
+  test('checagem que falha recusa operações com o motivo', () async {
+    binding.setMockMethodCallHandler(AndroidMusicEngine.channel,
+        (_) async => throw PlatformException(code: 'music'));
+    final engine = AndroidMusicEngine.start();
+    await expectLater(
+        engine.call({'operation': 'search'}),
+        throwsA(isA<FormatException>().having((e) => e.message, 'message',
+            'Não foi possível iniciar o motor musical Android.')));
+    expect(engine.available, isFalse);
+  });
 }

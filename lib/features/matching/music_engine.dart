@@ -184,5 +184,8 @@ Duration engineTimeLimit(Object? operation) => switch (operation) {
       // YouTube's signature check runs in QuickJS on Android, slower than on
       // Windows; "Ouvir" waits up to 3 minutes before giving up.
       'streamUrl' => const Duration(minutes: 3),
+      // On Android the first check after an update includes unpacking the
+      // runtime; it runs in the background, so it may take its time.
+      'health' => const Duration(minutes: 10),
       _ => const Duration(seconds: 65),
     };
