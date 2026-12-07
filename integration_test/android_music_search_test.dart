@@ -4,6 +4,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:definitive_downloader/features/library/domain/models.dart';
 import 'package:definitive_downloader/features/matching/android_music_engine.dart';
+import 'package:definitive_downloader/features/matching/catalog_search_engine.dart';
 import 'package:definitive_downloader/features/matching/music_stream.dart';
 import 'package:definitive_downloader/features/player/data/android_audio_engine.dart';
 import 'package:definitive_downloader/features/music_search/data/music_search_service.dart';
@@ -18,14 +19,22 @@ void main() {
   testWidgets('Android pesquisa música e artista nas fontes reais',
       (tester) async {
     await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    final ready = Stopwatch()..start();
     final engine = await AndroidMusicEngine.installed();
+    debugPrint('DD_ANDROID_TIMING health ${ready.elapsedMilliseconds} ms');
     expect(engine.available, isTrue, reason: engine.initializationError);
-    final service = MusicSearchService(engine);
+    // As in the app: Deezer/SoundCloud searches in Dart, the rest in the engine.
+    final service = MusicSearchService(CatalogSearchEngine(engine));
+    // The time to open Pesquisar and type: the spare worker gets ready.
+    await Future<void>.delayed(const Duration(seconds: 10));
     final answered = <SearchSource>[];
     final firstOf = <SearchSource, Candidate>{};
     for (final source in SearchSource.values) {
+      final clock = Stopwatch()..start();
       try {
         final found = await service.search(source, 'Imagine Dragons Believer');
+        debugPrint('DD_ANDROID_TIMING search ${source.name} '
+            '${clock.elapsedMilliseconds} ms');
         debugPrint('DD_ANDROID_SEARCH ${source.name} ${found.length} '
             '${found.take(2).map((c) => '${c.title} — ${c.artist}').join(' | ')}');
         if (found.isNotEmpty) {
@@ -56,6 +65,8 @@ void main() {
       ]) {
         final candidate = firstOf[source];
         if (candidate == null) continue;
+        // The time to pick a result.
+        await Future<void>.delayed(const Duration(seconds: 8));
         final clock = Stopwatch()..start();
         final url = await MusicStream(engine, temporary: getTemporaryDirectory)
             .url(candidate);

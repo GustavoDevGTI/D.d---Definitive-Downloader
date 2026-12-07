@@ -29,7 +29,8 @@ class PublicSoundCloudTransport implements SoundCloudTransport {
         url.path.startsWith('/assets/') &&
         url.path.endsWith('.js') &&
         !url.hasQuery;
-    final api = host == 'api-v2.soundcloud.com' && url.path == '/tracks';
+    final api = host == 'api-v2.soundcloud.com' &&
+        (url.path == '/tracks' || url.path == '/search/tracks');
     if (url.scheme != 'https' ||
         url.port != 443 ||
         url.userInfo.isNotEmpty ||

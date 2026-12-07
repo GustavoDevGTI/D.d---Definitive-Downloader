@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -7,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:definitive_downloader/app/theme.dart';
 import 'package:definitive_downloader/features/library/domain/models.dart';
 import 'package:definitive_downloader/features/player/application/music_player_controller.dart';
+import 'package:definitive_downloader/features/player/domain/playback.dart';
+import 'package:definitive_downloader/features/player/presentation/player_bar.dart';
 import 'package:definitive_downloader/features/player/presentation/player_scope.dart';
 import 'package:definitive_downloader/features/player/presentation/listening_actions.dart';
 import 'player_fixtures.dart';
@@ -88,4 +91,61 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+  testWidgets(
+      'espera de segundos: Ouvir e a barra mostram que está carregando e o quê',
+      (tester) async {
+    final library = MemoryPlayerLibrary()..deferred = Completer<AudioItem?>();
+    final player =
+        MusicPlayerController(library, FakeAudioEngine(), PlayerFiles());
+    addTearDown(player.dispose);
+    const candidate = Candidate(
+        title: 'Без тебя я не я',
+        artist: 'HammAli & Navai',
+        album: '',
+        durationMs: 200000,
+        pageUrl: 'https://www.deezer.com/track/9',
+        previewUrl: '',
+        coverUrl: '',
+        kind: SourceKind.deezerFull);
+    final track = audioTrack(path: '');
+    await tester.pumpWidget(MaterialApp(
+        theme: appTheme(),
+        home: PlayerScope(
+            player: player,
+            child: Scaffold(
+                body: ListeningActions(track: track, candidate: candidate),
+                bottomNavigationBar: PlayerBar(player: player)))));
+    unawaited(player.listenCandidate(track, candidate));
+    await tester.pump();
+    expect(player.loadingCandidate(track, candidate), isTrue);
+    expect(find.text('Carregando…'), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('loading-icon-progress')), findsNWidgets(2),
+        reason: 'no botão Ouvir e no play da barra');
+    expect(find.text('Без тебя я не я · HammAli & Navai'), findsOneWidget);
+    expect(find.text(MusicPlayerController.waitLabel(SourceKind.deezerFull)),
+        findsOneWidget);
+    expect(
+        tester
+            .widget<TextButton>(find.ancestor(
+                of: find.text('Carregando…'),
+                matching: find.byType(TextButton)))
+            .onPressed,
+        isNull,
+        reason: 'um segundo clique não começa outra espera');
+    library.deferred!.complete(library.preview);
+    await tester.pumpAndSettle();
+    expect(player.loading, isFalse);
+    expect(player.loadingCandidate(track, candidate), isFalse);
+    expect(find.byKey(const ValueKey('loading-icon-progress')), findsNothing);
+    expect(find.text('Carregando…'), findsNothing);
+    expect(find.text('Versão alternativa'), findsOneWidget);
+    // Stream addresses say why they take seconds.
+    expect(MusicPlayerController.waitLabel(SourceKind.soundcloud),
+        contains('SoundCloud. Pode levar alguns segundos'));
+    expect(MusicPlayerController.waitLabel(SourceKind.youtubeMusic),
+        contains('YouTube. Pode levar alguns segundos'));
+    expect(MusicPlayerController.waitLabel(SourceKind.soundcloud, local: true),
+        'Abrindo o arquivo…');
+  });
 }

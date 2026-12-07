@@ -2,7 +2,35 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../app/theme.dart';
 import '../../library/domain/models.dart';
+import '../application/music_player_controller.dart';
 import 'player_scope.dart';
+
+/// The icon of an action that can make the user wait (Ouvir, play): while
+/// [busy] it becomes a progress indicator of the same size, so the click
+/// visibly started something. Rule: any wait of seconds shows progress.
+class LoadingIcon extends StatelessWidget {
+  const LoadingIcon(
+      {super.key,
+      required this.busy,
+      required this.icon,
+      this.color,
+      this.size = 18});
+  final bool busy;
+  final IconData icon;
+  final Color? color;
+  final double size;
+  @override
+  Widget build(BuildContext context) => busy
+      ? SizedBox.square(
+          dimension: size,
+          child: Padding(
+              padding: EdgeInsets.all(size * .14),
+              child: CircularProgressIndicator(
+                  key: const ValueKey('loading-icon-progress'),
+                  strokeWidth: 2,
+                  color: color ?? IconTheme.of(context).color)))
+      : Icon(icon, color: color, size: size);
+}
 
 class ListeningActions extends StatelessWidget {
   const ListeningActions(
@@ -22,6 +50,18 @@ class ListeningActions extends StatelessWidget {
     final listen = version == null
         ? player.canListenTrack(track)
         : player.canListenCandidate(track, version);
+    // Rebuilds with the player, so this button shows its own loading.
+    return ListenableBuilder(
+        listenable: player,
+        builder: (context, _) =>
+            _actions(context, player, ink, version, reference, listen));
+  }
+
+  Widget _actions(BuildContext context, MusicPlayerController player, Color ink,
+      Candidate? version, String reference, bool listen) {
+    final busy = version == null
+        ? player.loadingTrack(track)
+        : player.loadingCandidate(track, version);
     Widget action(String label, IconData icon, VoidCallback onPressed) =>
         IconButton(
             tooltip: label,
@@ -53,13 +93,18 @@ class ListeningActions extends StatelessWidget {
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     textStyle:
                         const TextStyle(fontFamily: 'Manrope', fontSize: 12)),
-                icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                label: Text(version == null
-                    ? player.trackListenLabel(track)
-                    : player.candidateListenLabel(track, version)),
-                onPressed: () => unawaited(version == null
-                    ? player.listenTrack(track)
-                    : player.listenCandidate(track, version))),
+                icon: LoadingIcon(
+                    busy: busy, icon: Icons.play_arrow_rounded, color: ink),
+                label: Text(busy
+                    ? 'Carregando…'
+                    : version == null
+                        ? player.trackListenLabel(track)
+                        : player.candidateListenLabel(track, version)),
+                onPressed: busy
+                    ? null
+                    : () => unawaited(version == null
+                        ? player.listenTrack(track)
+                        : player.listenCandidate(track, version))),
           if (reference.isNotEmpty) ...[
             action('Abrir referência', Icons.open_in_new_rounded,
                 () => unawaited(player.openReference(reference))),

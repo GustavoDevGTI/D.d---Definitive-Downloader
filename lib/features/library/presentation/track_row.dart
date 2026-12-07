@@ -5,6 +5,7 @@ import '../domain/models.dart';
 import 'artwork_thumbnail.dart';
 import 'playlist_palette.dart';
 import 'track_source_cell.dart';
+import '../../player/presentation/listening_actions.dart';
 import '../../player/presentation/player_scope.dart';
 
 class TrackRow extends StatelessWidget {
@@ -130,24 +131,32 @@ class TrackRow extends StatelessWidget {
                                     ? FontWeight.w700
                                     : FontWeight.w400))),
                   ],
-                  if (PlayerScope.of(context) != null)
-                    IconButton(
-                        tooltip: PlayerScope.of(context)!.canListenTrack(t)
-                            ? PlayerScope.of(context)!.trackListenLabel(t)
-                            : 'Abrir referência',
-                        onPressed: () => unawaited(
-                            PlayerScope.of(context)!.canListenTrack(t)
-                                ? PlayerScope.of(context)!.listenTrack(t)
-                                : PlayerScope.of(context)!.openReference(
-                                    PlayerScope.of(context)!
-                                        .library
-                                        .referenceFor(t))),
-                        icon: Icon(
-                            PlayerScope.of(context)!.canListenTrack(t)
-                                ? Icons.play_arrow_rounded
-                                : Icons.open_in_new_rounded,
-                            color: ink,
-                            size: AppDensity.of(context).icon)),
+                  if (PlayerScope.of(context) case final player?)
+                    ListenableBuilder(
+                        listenable: player,
+                        builder: (context, _) {
+                          final listen = player.canListenTrack(t);
+                          final busy = player.loadingTrack(t);
+                          return IconButton(
+                              tooltip: busy
+                                  ? 'Carregando…'
+                                  : listen
+                                      ? player.trackListenLabel(t)
+                                      : 'Abrir referência',
+                              onPressed: busy
+                                  ? null
+                                  : () => unawaited(listen
+                                      ? player.listenTrack(t)
+                                      : player.openReference(
+                                          player.library.referenceFor(t))),
+                              icon: LoadingIcon(
+                                  busy: busy,
+                                  icon: listen
+                                      ? Icons.play_arrow_rounded
+                                      : Icons.open_in_new_rounded,
+                                  color: ink,
+                                  size: AppDensity.of(context).icon));
+                        }),
                 ]))));
   }
 }

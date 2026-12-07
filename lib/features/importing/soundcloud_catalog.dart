@@ -28,13 +28,14 @@ class SoundCloudCatalog {
       Isolate.run(() => _hydration(text, link));
   static Future<dynamic> _json(String text) =>
       Isolate.run(() => jsonDecode(text));
-  static Future<List<String>> _assets(String page) => Isolate.run(() => html
-      .parse(page)
-      .querySelectorAll('script[src]')
-      .map((e) => e.attributes['src']!)
-      .where((s) =>
-          s.startsWith('https://a-v2.sndcdn.com/assets/') && s.endsWith('.js'))
-      .toList());
+  // Only the script addresses are needed: a pattern, as in the engine, is far
+  // cheaper than parsing the whole page (seconds on a phone).
+  static Future<List<String>> _assets(String page) async => [
+        for (final match in RegExp(
+                r'''<script[^>]+src=["'](https://a-v2\.sndcdn\.com/assets/[^"'?]+\.js)["']''')
+            .allMatches(page))
+          match[1]!
+      ];
   static Future<String?> _scanAsset(String text) => Isolate.run(() =>
       RegExp('client_id\\s*:\\s*["\x27]([A-Za-z0-9]{32})["\x27]')
           .firstMatch(text)
@@ -101,6 +102,66 @@ class SoundCloudCatalog {
     return _draft(data.row);
   }
 
+  /// Public search: up to 8 tracks with complete audio, in the shape of the
+  /// engine's candidates. Previews, private and blocked tracks are left out.
+  Future<List<Map<String, dynamic>>> search(String query) async {
+    final client = await _clientId(() async => (await transport.get(
+            Uri.https('soundcloud.com', '/'),
+            maximumBytes: 2 * 1024 * 1024))
+        .text);
+    final response = await transport.get(
+        Uri.https('api-v2.soundcloud.com', '/search/tracks',
+            {'q': query, 'limit': '8', 'offset': '0', 'client_id': client}),
+        maximumBytes: 2 * 1024 * 1024);
+    final payload = await _json(response.text);
+    final rows = payload is Map ? payload['collection'] : null;
+    if (rows is! List || rows.length > 8) {
+      throw const FormatException('Resposta de busca SoundCloud inválida.');
+    }
+    return [
+      for (final row in rows.whereType<Map<String, dynamic>>())
+        if (_candidate(row) case final candidate?) candidate
+    ];
+  }
+
+  static Map<String, dynamic>? _candidate(Map<String, dynamic> row) {
+    try {
+      final id = _id(row['id']);
+      final reference = SoundCloudLink.parse(_text(row['permalink_url']));
+      if (reference.resource != SoundCloudResource.track ||
+          row['public'] == false ||
+          row['sharing'] == 'private' ||
+          !_complete(row)) {
+        return null;
+      }
+      final publisher = row['publisher_metadata'];
+      final info = publisher is Map ? publisher : const {};
+      final user = row['user'];
+      final cover =
+          row['artwork_url'] ?? (user is Map ? user['avatar_url'] : null);
+      return {
+        'kind': 'soundcloud',
+        'sourceId': id,
+        'recordingType': 'SOUNDCLOUD_TRACK',
+        'title': _text(row['title']),
+        'artist': _text(info['artist'], optional: true),
+        'album': _text(info['release_title'], optional: true),
+        'durationMs':
+            ((row['full_duration'] ?? row['duration']) as num).round(),
+        'pageUrl': reference.url,
+        'coverUrl': cover is String &&
+                cover.length <= 2048 &&
+                Uri.tryParse(cover)?.scheme == 'https'
+            ? cover
+            : '',
+        'isrc': _text(info['isrc'], optional: true),
+        'explicit': null,
+      };
+    } on FormatException {
+      return null;
+    }
+  }
+
   Future<ImportedCollection> open(String input,
       {void Function(int, int)? onProgress,
       bool Function()? cancelled,
@@ -142,7 +203,7 @@ class SoundCloudCatalog {
         .toList();
     final resolved = <String, Map<String, dynamic>>{};
     if (pending.isNotEmpty) {
-      final client = await _clientId(data.html);
+      final client = await _clientId(() async => data.html);
       for (var start = 0; start < pending.length; start += 25) {
         check();
         final ids = pending.skip(start).take(25).toList();
@@ -178,13 +239,15 @@ class SoundCloudCatalog {
         tracks: Stream.fromIterable(drafts));
   }
 
-  Future<String> _clientId(String page) async {
+  /// The public web client's identifier, read from a page only when the
+  /// cached one is older than an hour.
+  Future<String> _clientId(Future<String> Function() page) async {
     if (_webClientId != null &&
         _clientReadAt != null &&
         DateTime.now().difference(_clientReadAt!).inMinutes < 60) {
       return _webClientId!;
     }
-    final scripts = await _assets(page);
+    final scripts = await _assets(await page());
     for (final source in scripts.reversed.take(3)) {
       final script =
           await transport.get(Uri.parse(source), maximumBytes: 4 * 1024 * 1024);

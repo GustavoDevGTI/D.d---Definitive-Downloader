@@ -21,6 +21,34 @@ class AndroidMusicChannel(context: Context, messenger: BinaryMessenger) {
     private val jobs = ConcurrentHashMap<String, AndroidMusicProcess>()
     private val cancelledGroups = Collections.synchronizedSet(LinkedHashSet<Int>())
     @Volatile private var disposed = false
+    // One worker started ahead of the next request (providers imported).
+    private val warmer = Executors.newSingleThreadExecutor()
+    private val spareLock = Any()
+    private var spare: AndroidMusicStart? = null
+    private var warming = false
+
+    private fun takeSpare(): AndroidMusicStart? = synchronized(spareLock) {
+        val ready = spare
+        spare = null
+        if (ready != null && !ready.alive) { ready.discard(); null } else ready
+    }
+
+    /** Starts the next spare after a job; the runtime is prepared by then. */
+    private fun refill() {
+        synchronized(spareLock) {
+            if (disposed || warming || spare != null) return
+            warming = true
+        }
+        warmer.execute {
+            val started = runCatching {
+                AndroidMusicStart.launch(app, AndroidMusicAssets.prepare(app), warm = true)
+            }.getOrNull()
+            synchronized(spareLock) {
+                warming = false
+                if (disposed || spare != null) started?.discard() else spare = started
+            }
+        }
+    }
 
     init {
         channel.setMethodCallHandler { call, result ->
@@ -35,12 +63,12 @@ class AndroidMusicChannel(context: Context, messenger: BinaryMessenger) {
                     }
                     try {
                         val operation = JSONObject(payload).getString("operation")
-                        require(operation in listOf("health", "search", "download", "deezerConnect", "captureAnalyze", "extractAudio", "mediaAnalyze", "mediaDownload", "streamUrl"))
+                        require(operation in listOf("health", "search", "download", "deezerConnect", "captureAnalyze", "extractAudio", "mediaAnalyze", "mediaDownload", "streamUrl", "finishAudio"))
                     } catch (_: Exception) {
                         result.error("request", "Operação musical inválida.", null)
                         return@setMethodCallHandler
                     }
-                    val job = AndroidMusicProcess(app, payload) { line -> main.post {
+                    val job = AndroidMusicProcess(app, payload, ::takeSpare) { line -> main.post {
                         if (!disposed) channel.invokeMethod("event", mapOf("id" to id, "line" to line))
                     } }
                     if (jobs.putIfAbsent(id, job) != null) {
@@ -51,6 +79,7 @@ class AndroidMusicChannel(context: Context, messenger: BinaryMessenger) {
                         try {
                             val response = job.execute()
                             main.post { if (!disposed) result.success(response) }
+                            refill()
                         } catch (error: Exception) {
                             val safe = if (error is MusicRuntimeFailure) error.safeMessage
                                 else "O motor musical Android não concluiu a operação."
@@ -87,6 +116,8 @@ class AndroidMusicChannel(context: Context, messenger: BinaryMessenger) {
     fun dispose() {
         disposed = true
         jobs.values.forEach { it.cancel() }
+        synchronized(spareLock) { spare?.discard(); spare = null }
+        warmer.shutdownNow()
         executor.shutdownNow()
         controls.shutdownNow()
         channel.setMethodCallHandler(null)

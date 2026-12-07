@@ -69,5 +69,36 @@ class MusicPolicyTests(unittest.TestCase):
             with self.assertRaises(MusicError):check_duration(duration,212000)
         check_duration(212040,212000)
 
+    def test_finish_audio_accepts_only_the_received_deezer_file(self):
+        import tempfile
+        from pathlib import Path
+        from main import execute
+        from transfer_control import TransferControl
+        candidate = {'kind': 'deezerFull', 'pageUrl': 'https://www.deezer.com/track/3135556',
+                     'title': 'T', 'artist': 'A', 'album': 'B', 'durationMs': 180000}
+        with tempfile.TemporaryDirectory() as folder:
+            def run(**changes):
+                request = {'operation': 'finishAudio', 'candidate': candidate, 'directory': folder,
+                           'expectedMs': 180000, 'outputTitle': ''}
+                request.update(changes)
+                return execute(request, TransferControl())
+            with self.assertRaises(MusicError):run()  # empty: nothing received
+            Path(folder, 'received.mp3').write_bytes(b'x' * 2048)
+            Path(folder, 'other.mp3').write_bytes(b'x')
+            with self.assertRaises(MusicError):run()  # anything else in the folder
+            Path(folder, 'other.mp3').unlink()
+            for changed in [{**candidate, 'kind': 'youtube'},
+                            {**candidate, 'pageUrl': 'https://www.deezer.com.evil.invalid/track/1'}]:
+                with self.assertRaises(MusicError):run(candidate=changed)
+            with self.assertRaises(MusicError):run(expectedMs=10)
+            with self.assertRaises(MusicError):run(outputTitle='a' + chr(10) + 'b')
+            with patch('audio_files.finish', return_value={'ok': True}) as finish, \
+                    patch('main.ffmpeg_path', return_value=Path(__file__)):
+                self.assertEqual(run(), {'ok': True})
+            source, actual = finish.call_args.args[:2]
+            self.assertEqual(Path(source).name, 'received.mp3')
+            self.assertNotIn('arl', actual)
+            self.assertEqual(actual['pageUrl'], candidate['pageUrl'])
+
 
 if __name__=='__main__':unittest.main()

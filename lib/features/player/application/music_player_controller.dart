@@ -48,6 +48,51 @@ class MusicPlayerController extends ChangeNotifier {
   Listenable get timeline => _timeline;
   Uint8List? cover;
   String title = '', artist = '', message = '';
+
+  /// While [loading]: what is being opened and why it may take a while, so
+  /// waits of several seconds (stream addresses) never look like a freeze.
+  String loadingTitle = '', loadingLabel = '', loadingKey = '';
+
+  /// The Ouvir button that started the current load shows it too.
+  bool loadingTrack(Track t) => loading && loadingKey == 'track:${t.id}';
+  bool loadingCandidate(Track t, Candidate c) =>
+      loading && loadingKey == 'candidate:${t.id}:${c.pageUrl}';
+  bool loadingFound(Candidate c) =>
+      loading && loadingKey == 'found:${c.pageUrl}';
+
+  /// Loading or buffering: the bar shows a progress indicator.
+  bool get waiting => loading || buffering;
+
+  /// The wait message for a source: stream addresses take seconds.
+  static String waitLabel(SourceKind kind, {bool local = false}) => local
+      ? 'Abrindo o arquivo…'
+      : switch (kind) {
+          SourceKind.soundcloud =>
+            'Preparando o áudio do SoundCloud. Pode levar alguns segundos…',
+          SourceKind.youtube ||
+          SourceKind.youtubeMusic =>
+            'Preparando o áudio do YouTube. Pode levar alguns segundos…',
+          SourceKind.deezerFull || SourceKind.preview => 'Carregando a prévia…',
+          _ => 'Carregando…',
+        };
+
+  void _wait(String label,
+      {required String key, String title = '', String artist = ''}) {
+    loading = true;
+    message = '';
+    loadingKey = key;
+    loadingLabel = label;
+    loadingTitle = artist.isEmpty || title.isEmpty ? title : '$title · $artist';
+    _notify();
+  }
+
+  void _stopWaiting(String failure) {
+    loading = false;
+    loadingTitle = loadingLabel = loadingKey = '';
+    message = failure;
+    _notify();
+  }
+
   Future<void> _operations = Future<void>.value();
   Timer? _volumeTimer;
   void _notify() {
@@ -80,11 +125,13 @@ class MusicPlayerController extends ChangeNotifier {
       engine.available &&
       (t.localPath.isNotEmpty ||
           [SourceKind.deezerFull, SourceKind.preview, SourceKind.directMp3]
-              .contains(t.sourceKind));
+              .contains(t.sourceKind) ||
+          (t.mediaUrl.isNotEmpty && library.streams(t.sourceKind)));
   bool canListenCandidate(Track t, Candidate c) =>
       engine.available &&
       ([SourceKind.deezerFull, SourceKind.preview, SourceKind.directMp3]
               .contains(c.kind) ||
+          library.streams(c.kind) ||
           (t.localPath.isNotEmpty &&
               t.mediaUrl == c.pageUrl &&
               t.redownloadState.isEmpty));
@@ -103,9 +150,7 @@ class MusicPlayerController extends ChangeNotifier {
 
   Future<void> playCollection(int id, {int? startTrackId}) async {
     final request = ++_request;
-    loading = true;
-    message = '';
-    _notify();
+    _wait('Abrindo a playlist…', key: 'collection:$id');
     try {
       final items = await library.collection(id);
       if (request != _request || _disposed) return;
@@ -119,19 +164,18 @@ class MusicPlayerController extends ChangeNotifier {
       await _setQueue(items, start < 0 ? 0 : start, request);
     } catch (_) {
       if (request == _request) {
-        loading = false;
-        message =
-            'Nenhum arquivo disponível nesta playlist. Confira os arquivos em Informações.';
-        _notify();
+        _stopWaiting(
+            'Nenhum arquivo disponível nesta playlist. Confira os arquivos em Informações.');
       }
     }
   }
 
   Future<void> listenTrack(Track track) async {
     final request = ++_request;
-    loading = true;
-    message = '';
-    _notify();
+    _wait(waitLabel(track.sourceKind, local: track.localPath.isNotEmpty),
+        key: 'track:${track.id}',
+        title: track.displayTitle,
+        artist: track.artist);
     try {
       final local = await library.localFor(track);
       if (request != _request || _disposed) return;
@@ -152,19 +196,21 @@ class MusicPlayerController extends ChangeNotifier {
       }
     } catch (_) {
       if (request == _request) {
-        loading = false;
-        message =
-            'Não foi possível ouvir esta fonte. Abra a referência para conferir a versão.';
-        _notify();
+        _stopWaiting(
+            'Não foi possível ouvir esta fonte. Abra a referência para conferir a versão.');
       }
     }
   }
 
   Future<void> listenCandidate(Track track, Candidate candidate) async {
     final request = ++_request;
-    loading = true;
-    message = '';
-    _notify();
+    _wait(
+        waitLabel(candidate.kind,
+            local: track.localPath.isNotEmpty &&
+                track.mediaUrl == candidate.pageUrl),
+        key: 'candidate:${track.id}:${candidate.pageUrl}',
+        title: candidate.title,
+        artist: candidate.artist);
     try {
       final item = await library.candidate(track, candidate);
       if (request != _request || _disposed) return;
@@ -174,9 +220,7 @@ class MusicPlayerController extends ChangeNotifier {
       await _setQueue([item], 0, request);
     } catch (_) {
       if (request == _request) {
-        loading = false;
-        message = 'Prévia indisponível. Abra a referência desta versão.';
-        _notify();
+        _stopWaiting('Prévia indisponível. Abra a referência desta versão.');
       }
     }
   }
@@ -184,9 +228,10 @@ class MusicPlayerController extends ChangeNotifier {
   /// Listens to a song found by Pesquisar, before it is in any playlist.
   Future<void> listenFound(Candidate candidate) async {
     final request = ++_request;
-    loading = true;
-    message = '';
-    _notify();
+    _wait(waitLabel(candidate.kind),
+        key: 'found:${candidate.pageUrl}',
+        title: candidate.title,
+        artist: candidate.artist);
     try {
       final item = await library.found(candidate);
       if (request != _request || _disposed) return;
@@ -196,9 +241,7 @@ class MusicPlayerController extends ChangeNotifier {
       await _setQueue([item], 0, request);
     } catch (_) {
       if (request == _request) {
-        loading = false;
-        message = 'Prévia indisponível. Abra a página desta versão.';
-        _notify();
+        _stopWaiting('Prévia indisponível. Abra a página desta versão.');
       }
     }
   }
@@ -258,6 +301,7 @@ class MusicPlayerController extends ChangeNotifier {
               if (_disposed || request != _request) return;
               if (!_moduleActive) await engine.pause();
               loading = false;
+              loadingTitle = loadingLabel = loadingKey = '';
               playing = _moduleActive;
               _notify();
               unawaited(_loadTags(item, request));
@@ -273,6 +317,7 @@ class MusicPlayerController extends ChangeNotifier {
           chosen = _order[(slot + 1) % _order.length];
         }
         loading = false;
+        loadingTitle = loadingLabel = loadingKey = '';
         playing = false;
         message =
             'Arquivos indisponíveis ou áudio inválido. Confira os arquivos da fila.';

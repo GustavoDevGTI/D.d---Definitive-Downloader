@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -97,6 +98,83 @@ void main() {
     expect(engine.opens.length, 1);
     expect(player.loading, isFalse);
     expect(track.status, TrackStatus.completed);
+  });
+  test(
+      'tocar a playlist com o motor aquecido: nada do motor atravessa o isolate do banco',
+      () async {
+    final temp = await Directory.systemTemp.createTemp('dd-player-isolate-');
+    final port = ReceivePort();
+    addTearDown(() async {
+      port.close();
+      await temp.delete(recursive: true);
+    });
+    final repository = LibraryRepository(AppDatabase('${temp.path}/l.db'));
+    await repository.database.initialize();
+    final id = await repository.importCollection(ImportedCollection(
+        name: 'Chill',
+        source: 'Teste',
+        sourceUrl: '',
+        tracks: Stream.fromIterable([
+          for (final title in ['Um', 'Dois'])
+            TrackDraft(
+                title: title,
+                artist: 'Pessoa',
+                durationMs: 4000,
+                sourceKind: SourceKind.localExample,
+                mediaUrl: 'asset:assets/demo/tone.mp3')
+        ])));
+    final first = (await repository.page(id)).items.first;
+    final file = await File('assets/demo/tone.mp3').copy('${temp.path}/1.mp3');
+    await repository.setStatus(first.id, TrackStatus.completed,
+        localPath: file.path);
+    // Like the warm engine's processes: an object no isolate can receive.
+    final library = PlayerLibrary(repository.database,
+        stream: (_) async => port.sendPort.hashCode == 0 ? null : null);
+    final items = await library.collection(id);
+    expect(items.map((i) => i.id), ['track-${first.id}']);
+    expect(await library.available(items.single), isTrue);
+    await library.savePreference('player_volume', '0.5');
+    expect((await library.preferences())['player_volume'], '0.5');
+    expect(
+        await library.found(Candidate(
+            title: 'Um',
+            artist: 'Pessoa',
+            album: '',
+            durationMs: 4000,
+            pageUrl: 'asset:assets/demo/tone.mp3',
+            previewUrl: '',
+            coverUrl: '',
+            kind: SourceKind.localExample)),
+        isNotNull);
+  });
+  test(
+      'com endereço do motor, YouTube Music e SoundCloud oferecem Ouvir na conferência e na faixa',
+      () {
+    final streaming = MusicPlayerController(
+        PlayerLibrary(const AppDatabase('not-used'),
+            stream: (_) async => Uri.parse('https://example.test/a.m4a')),
+        FakeAudioEngine(),
+        PlayerFiles());
+    addTearDown(streaming.dispose);
+    for (final kind in [SourceKind.youtubeMusic, SourceKind.soundcloud]) {
+      final candidate = Candidate(
+          title: 'Versão',
+          artist: 'Pessoa',
+          album: '',
+          durationMs: 200000,
+          pageUrl: 'https://music.youtube.com/watch?v=abcdefghijk',
+          previewUrl: '',
+          coverUrl: '',
+          kind: kind);
+      final track = audioTrack(path: '', kind: kind, status: TrackStatus.ready);
+      expect(streaming.canListenCandidate(track, candidate), isTrue);
+      expect(streaming.candidateListenLabel(track, candidate), 'Ouvir');
+      expect(streaming.canListenTrack(track), isTrue);
+    }
+    expect(
+        streaming.canListenTrack(audioTrack(
+            path: '', kind: SourceKind.none, status: TrackStatus.ready)),
+        isFalse);
   });
   test('playlist, pausa, retorno e fim sem alterar ordem ou repetições',
       () async {

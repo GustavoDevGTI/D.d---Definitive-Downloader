@@ -64,6 +64,14 @@ class PlayerLibrary {
   /// Plays YouTube, YouTube Music and SoundCloud songs from the platform's
   /// own audio, prepared by the engine; null where there is no engine.
   final Future<Uri?> Function(Candidate candidate)? stream;
+
+  /// Whole songs from these sources play through the engine's stream address
+  /// (`streamUrl`), when the app has one.
+  bool streams(SourceKind kind) =>
+      stream != null &&
+      (kind == SourceKind.youtube ||
+          kind == SourceKind.youtubeMusic ||
+          kind == SourceKind.soundcloud);
   final AppDatabase database;
   final BoundedHttp http;
   String referenceFor(Track t) {
@@ -95,16 +103,22 @@ class PlayerLibrary {
       collectionId: t.collectionId,
       isPreview: t.sourceKind == SourceKind.preview,
       duration: Duration(milliseconds: t.outputDurationMs ?? 0));
-  Future<List<AudioItem>> collection(int id) => database.run((db) {
-        final rows = db.select(
-            "SELECT * FROM tracks WHERE collection_id=? AND local_path!='' ORDER BY position LIMIT 10001",
-            [id]);
-        if (rows.length > 10000) {
-          throw const FormatException(
-              'Limite de 10.000 faixas para reprodução.');
-        }
-        return rows.map((r) => local(LibraryRepository.readTrack(r))).toList();
-      });
+  Future<List<AudioItem>> collection(int id) async {
+    // Only plain rows cross the isolate: `local` is an instance method, and
+    // this object reaches the engine (through `stream`), whose warm workers
+    // hold processes that cannot be sent to another isolate.
+    final tracks = await database.run((db) {
+      final rows = db.select(
+          "SELECT * FROM tracks WHERE collection_id=? AND local_path!='' ORDER BY position LIMIT 10001",
+          [id]);
+      if (rows.length > 10000) {
+        throw const FormatException('Limite de 10.000 faixas para reprodução.');
+      }
+      return rows.map(LibraryRepository.readTrack).toList();
+    });
+    return tracks.map(local).toList();
+  }
+
   Future<bool> available(AudioItem item) async {
     if (item.kind != PlaybackKind.local) return true;
     try {

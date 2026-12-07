@@ -5,6 +5,7 @@ import '../../../app/button_hover_motion.dart';
 import '../application/music_player_controller.dart';
 import '../domain/playback.dart';
 import 'audio_slider.dart';
+import 'listening_actions.dart';
 
 String audioTime(Duration value) {
   final s = value.inSeconds.clamp(0, 359999);
@@ -124,7 +125,12 @@ class PlayerBar extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-              Text(player.title.isEmpty ? 'Selecione uma música' : player.title,
+              Text(
+                  player.loading && player.loadingTitle.isNotEmpty
+                      ? player.loadingTitle
+                      : player.title.isEmpty
+                          ? 'Selecione uma música'
+                          : player.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -135,9 +141,15 @@ class PlayerBar extends StatelessWidget {
               Text(
                   player.message.isNotEmpty
                       ? player.message
-                      : player.current == null
-                          ? 'Ouça seus arquivos baixados'
-                          : '${player.current!.isPreview ? 'Prévia · ' : ''}${player.artist}',
+                      : player.loading
+                          ? (player.loadingLabel.isEmpty
+                              ? 'Carregando…'
+                              : player.loadingLabel)
+                          : player.buffering
+                              ? 'Carregando…'
+                              : player.current == null
+                                  ? 'Ouça seus arquivos baixados'
+                                  : '${player.current!.isPreview ? 'Prévia · ' : ''}${player.artist}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -207,11 +219,15 @@ class PlayerIcon extends StatelessWidget {
       required this.icon,
       this.onPressed,
       this.selected = false,
-      this.primary = false});
+      this.primary = false,
+      this.busy = false});
   final String label;
   final IconData icon;
   final VoidCallback? onPressed;
   final bool selected, primary;
+
+  /// Loading or buffering: a progress indicator replaces the icon.
+  final bool busy;
   @override
   Widget build(BuildContext context) => Semantics(
       selected: selected,
@@ -221,7 +237,7 @@ class PlayerIcon extends StatelessWidget {
               builder: (states) => IconButton(
                   statesController: states,
                   key: primary ? const ValueKey('player-play-pause') : null,
-                  tooltip: label,
+                  tooltip: busy ? 'Carregando…' : label,
                   onPressed: onPressed,
                   style: IconButton.styleFrom(
                       shape: const CircleBorder(),
@@ -242,7 +258,14 @@ class PlayerIcon extends StatelessWidget {
                           ? const Size(40, 40)
                           : Size(primary ? 42 : 36, primary ? 42 : 36),
                       padding: const EdgeInsets.all(6)),
-                  icon: Icon(icon,
+                  icon: LoadingIcon(
+                      busy: busy,
+                      icon: icon,
+                      color: busy
+                          ? (onPressed == null
+                              ? Colors.white
+                              : AppColors.navigation)
+                          : null,
                       size: AppDensity.of(context).desktop
                           ? 20
                           : primary
@@ -281,6 +304,7 @@ class PlayerTransport extends StatelessWidget {
                     ? Icons.pause_rounded
                     : Icons.play_arrow_rounded,
                 primary: true,
+                busy: player.waiting,
                 onPressed: player.current == null || player.loading
                     ? null
                     : () => unawaited(player.toggle())),

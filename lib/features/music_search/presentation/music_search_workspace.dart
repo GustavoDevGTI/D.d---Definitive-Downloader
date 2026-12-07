@@ -8,6 +8,7 @@ import '../../library/presentation/artwork_thumbnail.dart';
 import '../../library/presentation/duplicate_music_dialog.dart';
 import '../../library/presentation/playlist_destination.dart';
 import '../../library/presentation/playlist_picker_dialog.dart';
+import '../../player/presentation/listening_actions.dart';
 import '../../player/presentation/player_scope.dart';
 import '../../workspace/presentation/download_action_button.dart';
 import '../../workspace/presentation/link_entry_panel.dart';
@@ -218,13 +219,22 @@ class _Results extends StatelessWidget {
             title: result.source.label,
             count: c.results[result.source]?.length ?? 0));
       }
-      rows.add(_ResultRow(
+      Widget row({bool listening = false}) => _ResultRow(
           result: result,
           checked: c.selected.contains(result.id),
           enabled: !c.submitting,
           onChanged: (value) => c.select(result, value),
           onListen: () => onListen(result.candidate),
-          onOpen: () => onOpen(result.candidate)));
+          onOpen: () => onOpen(result.candidate),
+          listening: listening);
+      final player = PlayerScope.of(context);
+      // The row's Ouvir shows its own loading (streams take seconds).
+      rows.add(player == null
+          ? row()
+          : ListenableBuilder(
+              listenable: player,
+              builder: (context, _) =>
+                  row(listening: player.loadingFound(result.candidate))));
     }
     final failed = [
       for (final source in SearchSource.values)
@@ -424,9 +434,10 @@ class _ResultRow extends StatelessWidget {
       required this.enabled,
       required this.onChanged,
       required this.onOpen,
-      this.onListen});
+      this.onListen,
+      this.listening = false});
   final SearchResult result;
-  final bool checked, enabled;
+  final bool checked, enabled, listening;
   final ValueChanged<bool> onChanged;
   final VoidCallback onOpen;
   final VoidCallback? onListen;
@@ -474,10 +485,13 @@ class _ResultRow extends StatelessWidget {
               if (onListen != null)
                 IconButton(
                     key: ValueKey('music-search-listen-${result.id}'),
-                    tooltip: 'Ouvir prévia',
-                    onPressed: onListen,
-                    icon: const Icon(Icons.play_circle_outline_rounded,
-                        color: DownloadActionColors.add)),
+                    tooltip: listening ? 'Carregando…' : 'Ouvir prévia',
+                    onPressed: listening ? null : onListen,
+                    icon: LoadingIcon(
+                        busy: listening,
+                        icon: Icons.play_circle_outline_rounded,
+                        color: DownloadActionColors.add,
+                        size: 24)),
               IconButton(
                   tooltip: 'Abrir no site',
                   onPressed: onOpen,

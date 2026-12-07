@@ -28,6 +28,7 @@ import 'features/connections/application/trackhop_connection.dart';
 import 'features/connections/application/deezer_connection_controller.dart';
 import 'features/connections/application/music_account_access.dart';
 import 'features/downloads/music_download_service.dart';
+import 'features/matching/catalog_search_engine.dart';
 import 'features/matching/music_engine.dart';
 import 'features/matching/music_resolver.dart';
 import 'features/matching/music_stream.dart';
@@ -54,7 +55,8 @@ Future<void> main(List<String> arguments) async {
   final files = createPlatformFiles();
   final database = AppDatabase(await files.databasePath());
   const http = BoundedHttp();
-  final engine = await createMusicEngine();
+  // Deezer/SoundCloud searches in Dart; the rest in the engine.
+  final engine = CatalogSearchEngine(await createMusicEngine(), http: http);
   final deezer = DeezerConnectionController(
       const SecureDeezerSessionStore(FlutterSecureStorage()), engine);
   const captureSessions = SecureCaptureSessionStore(FlutterSecureStorage());
@@ -109,4 +111,8 @@ Future<void> main(List<String> arguments) async {
       showConnectionsOnStart: arguments.contains('--connections')));
   unawaited(connections.restore());
   unawaited(deezer.restore());
+  // Workers started ahead of the first search/listen, after the first frame.
+  if (engine case final WarmMusicEngine warmable) {
+    Timer(const Duration(seconds: 3), warmable.warm);
+  }
 }

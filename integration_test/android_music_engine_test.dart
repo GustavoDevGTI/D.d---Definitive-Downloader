@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:definitive_downloader/features/matching/android_music_engine.dart';
+import 'package:definitive_downloader/features/matching/catalog_search_engine.dart';
 import 'package:definitive_downloader/core/storage/database.dart';
 import 'package:definitive_downloader/features/importing/soundcloud_catalog.dart';
 import 'package:definitive_downloader/features/library/data/library_repository.dart';
@@ -137,6 +138,39 @@ void main() {
         (await directory.list().where((f) => f.path.endsWith('.mp3')).toList())
             .length,
         2);
+    // Deezer tracks are received and decoded in Dart; the engine only checks
+    // the file. Without an account here, a real MP3 stands in for it.
+    final deezerRow = (await CatalogSearchEngine(engine)
+            .deezer('Coldplay Yellow', isrc: 'GBAYE0000351'))
+        .first;
+    final received = await directory.createTemp('finish-');
+    await File(paths.first).copy('${received.path}/received.mp3');
+    final watch = Stopwatch()..start();
+    final finished = await engine.call({
+      'operation': 'finishAudio',
+      'candidate': {...deezerRow, 'durationMs': draft.durationMs},
+      'directory': received.path,
+      'outputTitle': '',
+      'expectedMs': draft.durationMs,
+    });
+    debugPrint('DD_ANDROID_TIMING finishAudio ${watch.elapsedMilliseconds} ms');
+    // Android reports /data/data for /data/user/0: compare resolved paths.
+    expect(await File(finished['path'] as String).resolveSymbolicLinks(),
+        await File('${received.path}/verified.mp3').resolveSymbolicLinks());
+    expect(finished['decoded'], isTrue);
+    expect(finished['coverEmbedded'], isTrue);
+    final crowded = await directory.createTemp('crowded-');
+    await File(paths.first).copy('${crowded.path}/received.mp3');
+    await File('${crowded.path}/outro.txt').writeAsString('x');
+    await expectLater(
+        engine.call({
+          'operation': 'finishAudio',
+          'candidate': {...deezerRow, 'durationMs': draft.durationMs},
+          'directory': crowded.path,
+          'outputTitle': '',
+          'expectedMs': draft.durationMs,
+        }),
+        throwsA(anything));
     debugPrint('ANDROID_SOUNDCLOUD_RESULT ${jsonEncode({
           'files': paths.length,
           'progressEvents': progress,

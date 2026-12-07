@@ -13,11 +13,53 @@ abstract interface class MusicEngine {
       void Function(TransferProgress)? onProgress});
 }
 
-class WindowsMusicEngine implements MusicEngine {
+/// An engine that can start workers ahead of the requests.
+abstract interface class WarmMusicEngine {
+  /// Starts the spare workers, if there are none yet.
+  void warm();
+}
+
+/// A worker started with `--warm`: it imported the providers and waits for
+/// its request. Its stderr is drained from the start so it never blocks.
+class _Spare {
+  _Spare(this.process) : errors = process.stderr.drain<void>() {
+    unawaited(process.exitCode.then((_) => exited = true));
+  }
+  final Process process;
+  final Future<void> errors;
+  var exited = false;
+}
+
+class WindowsMusicEngine implements MusicEngine, WarmMusicEngine {
   WindowsMusicEngine._(this.executable, this.available);
   final String executable;
   @override
   final bool available;
+
+  /// Searches run in parallel (Pesquisar asks several sources at once).
+  static const spareCount = 2;
+  final _spares = <_Spare>[];
+  var _warming = 0;
+
+  @override
+  void warm() {
+    if (!available) return;
+    while (_spares.length + _warming < spareCount) {
+      _warming++;
+      unawaited(Process.start(executable, const ['--warm'], runInShell: false)
+          .then((process) => _spares.add(_Spare(process)), onError: (Object _) {
+        /* The next request starts its own. */
+      }).whenComplete(() => _warming--));
+    }
+  }
+
+  _Spare? _takeSpare() {
+    while (_spares.isNotEmpty) {
+      final spare = _spares.removeAt(0);
+      if (!spare.exited) return spare;
+    }
+    return null;
+  }
 
   static Future<WindowsMusicEngine> load(String executable) async =>
       WindowsMusicEngine._(
@@ -42,7 +84,9 @@ class WindowsMusicEngine implements MusicEngine {
       throw const FormatException('Requisição musical excedeu o limite.');
     }
     cancellation?.check();
-    final process =
+    // A spare already imported the providers; otherwise start a cold worker.
+    final spare = _takeSpare();
+    final process = spare?.process ??
         await Process.start(executable, const [], runInShell: false);
     final result = Completer<Map<String, dynamic>>();
     var bytes = 0;
@@ -87,7 +131,7 @@ class WindowsMusicEngine implements MusicEngine {
         }
       }
     });
-    final errors = process.stderr.drain<void>();
+    final errors = spare?.errors ?? process.stderr.drain<void>();
     final streamDone = Completer<void>();
     final stream = process.stdout
         .map((chunk) {
@@ -155,6 +199,8 @@ class WindowsMusicEngine implements MusicEngine {
       }
       return value;
     } finally {
+      // The next request finds a spare ready again.
+      warm();
       timer.cancel();
       controlsOpen = false;
       if (engineTransfer(request['operation'])) {
@@ -181,6 +227,8 @@ Duration engineTimeLimit(Object? operation) => switch (operation) {
       // Videos may reach 2 GB; the time paused does not count.
       'mediaDownload' => const Duration(minutes: 60),
       'mediaAnalyze' => const Duration(seconds: 90),
+      // FFmpeg re-encodes the received Deezer track; slower on a phone.
+      'finishAudio' => const Duration(minutes: 3),
       // YouTube's signature check runs in QuickJS on Android, slower than on
       // Windows; "Ouvir" waits up to 3 minutes before giving up.
       'streamUrl' => const Duration(minutes: 3),

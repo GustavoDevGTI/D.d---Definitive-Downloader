@@ -46,6 +46,16 @@ def track_state(html):
     return state['DATA']
 
 
+def page_track_id(candidate):
+    page = urlparse(str(candidate.get('pageUrl', '')))
+    if page.scheme != 'https' or page.hostname != 'www.deezer.com':
+        raise MusicError('Endereço Deezer inválido.')
+    match = re.fullmatch(r'/track/([1-9][0-9]{0,18})', page.path)
+    if not match:
+        raise MusicError('Identificador Deezer inválido.')
+    return match[1]
+
+
 class DeezerSession:
     def __init__(self, arl):
         if not re.fullmatch(r'[A-Za-z0-9_-]{80,2048}', str(arl)):
@@ -70,13 +80,7 @@ class DeezerSession:
         self.media.close()
 
     def download(self, candidate, directory, control=None):
-        page = urlparse(candidate['pageUrl'])
-        if page.scheme != 'https' or page.hostname != 'www.deezer.com':
-            raise MusicError('Endereço Deezer inválido.')
-        match = re.fullmatch(r'/track/([1-9][0-9]{0,18})', page.path)
-        if not match:
-            raise MusicError('Identificador Deezer inválido.')
-        track_id = match[1]
+        track_id = page_track_id(candidate)
         options = self.user()
         quality = 'MP3_320' if options.get('can_stream_hq') or options.get('web_sound_quality', {}).get('high') else 'MP3_128'
         with self.account.get('https://www.deezer.com/us/track/' + track_id, timeout=20,
