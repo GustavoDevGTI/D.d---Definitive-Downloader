@@ -48,6 +48,8 @@ android {
         release {
             // Only the pilot build script opts into the existing test key.
             if (pilotSigning) signingConfig = signingConfigs.getByName("debug")
+            // Keep rules for libraries that use reflection (youtubedl-android).
+            proguardFiles("proguard-rules.pro")
         }
         debug {
             val entry = project.findProperty("target")?.toString()?.replace('\\', '/') ?: "lib/main.dart"

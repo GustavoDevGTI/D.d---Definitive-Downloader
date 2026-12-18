@@ -80,7 +80,9 @@ class AndroidMusicChannel(context: Context, messenger: BinaryMessenger) {
                             val response = job.execute()
                             main.post { if (!disposed) result.success(response) }
                             refill()
-                        } catch (error: Exception) {
+                        } catch (error: Throwable) {
+                            // An Error (e.g. a broken runtime unpack) must fail this
+                            // request, not kill the app from the pool thread.
                             val safe = if (error is MusicRuntimeFailure) error.safeMessage
                                 else "O motor musical Android não concluiu a operação."
                             main.post { if (!disposed) result.error("music", safe, null) }

@@ -91,7 +91,7 @@ class AndroidMusicProcess(private val context: Context, private val payload: Str
             if (failure != null) throw MusicRuntimeFailure(failure!!)
             if (code != 0 || result == null) throw MusicRuntimeFailure("O motor musical Android não concluiu a operação.")
             return result!!
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             cancel()
             throw error
         } finally {
